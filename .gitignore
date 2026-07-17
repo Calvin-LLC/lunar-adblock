@@ -1,0 +1,31 @@
+# Build artifacts
+/bin/*
+!/bin/.gitkeep
+*.exe
+*.test
+*.out
+*.dll
+
+# Go
+vendor/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local / secrets
+.env
+.env.*
+*.log
+
+# Old experiment leftovers (never commit)
+/native/
+/node_modules/
+/references/
+/tools/
+/src/

@@ -1,0 +1,90 @@
+package cdp
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+// Client talks to Chromium's remote-debugging HTTP API on host:port.
+type Client struct {
+	Host string
+	Port int
+
+	http *http.Client
+}
+
+// NewClient builds a client with short HTTP timeouts (CDP is local).
+func NewClient(host string, port int) *Client {
+	return &Client{
+		Host: host,
+		Port: port,
+		http: &http.Client{Timeout: 2 * time.Second},
+	}
+}
+
+func (c *Client) listURL() string {
+	return fmt.Sprintf("http://%s:%d/json/list", c.Host, c.Port)
+}
+
+// ListTargets returns current debugger targets, or an error if CDP is down.
+func (c *Client) ListTargets() ([]Target, error) {
+	res, err := c.http.Get(c.listURL())
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, err
+	}
+	var list []Target
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// WaitReady polls until /json/list succeeds or timeout elapses.
+func (c *Client) WaitReady(timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if _, err := c.ListTargets(); err == nil {
+			return nil
+		}
+		time.Sleep(400 * time.Millisecond)
+	}
+	return fmt.Errorf("CDP not available on %s:%d within %s", c.Host, c.Port, timeout)
+}
+
+// InjectScript connects to each eligible target over the DevTools WebSocket
+// and evaluates expression (typically the ad-kill IIFE).
+//
+// armed tracks target keys already successfully injected so we only log the
+// first arm; we still re-evaluate on later polls so navigations stay covered.
+func (c *Client) InjectScript(expression string, armed map[string]bool, logf func(string, ...any)) {
+	list, err := c.ListTargets()
+	if err != nil {
+		return
+	}
+	for _, t := range list {
+		if !t.ShouldInject() {
+			continue
+		}
+		key := t.Key()
+		if err := Evaluate(t.WebSocketDebuggerURL, expression); err != nil {
+			if !armed[key] && logf != nil {
+				logf("  inject fail [%s] %s: %v", t.Type, t.Label(), err)
+			}
+			continue
+		}
+		if !armed[key] {
+			if logf != nil {
+				logf("  armed [%s] %s", t.Type, t.Label())
+			}
+			armed[key] = true
+		}
+	}
+}

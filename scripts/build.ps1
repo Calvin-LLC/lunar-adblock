@@ -1,0 +1,14 @@
+# Build the Windows binary into bin\ (works from any checkout path).
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
+Set-Location $Root
+
+if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
+    Write-Error "Go is not installed or not on PATH. Install from https://go.dev/dl/"
+}
+
+New-Item -ItemType Directory -Force -Path (Join-Path $Root "bin") | Out-Null
+$out = Join-Path $Root "bin\lunar-adblock.exe"
+go build -ldflags="-s -w" -o $out .\cmd\lunar-adblock
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+Write-Host "Built $out"
