@@ -33,20 +33,25 @@ func (t Target) Label() string {
 }
 
 // ShouldInject returns whether this target is worth arming.
-// We take page/webview always; other types only if URL/title smells like
-// Lunar / Overwolf ad surfaces (avoids random extension backends).
+// Home and Mission Control are separate BrowserWindows (main.html /
+// mission-control.html); both show up as type "page".
 func (t Target) ShouldInject() bool {
 	if t.WebSocketDebuggerURL == "" {
 		return false
 	}
+	u := strings.ToLower(t.URL + " " + t.Title)
 	switch t.Type {
 	case "page", "webview":
+		// Skip blank/devtools chrome noise if any.
+		if strings.HasPrefix(u, "devtools://") || strings.HasPrefix(u, "chrome://") {
+			return false
+		}
 		return true
 	default:
-		u := strings.ToLower(t.URL + " " + t.Title)
 		return strings.Contains(u, "lunar") ||
 			strings.Contains(u, "overwolf") ||
 			strings.Contains(u, "owepm") ||
-			strings.Contains(u, "adview")
+			strings.Contains(u, "adview") ||
+			strings.Contains(u, "mission")
 	}
 }

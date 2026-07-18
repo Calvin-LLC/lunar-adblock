@@ -33,6 +33,25 @@ func TestShouldInject(t *testing.T) {
 			t:    Target{Type: "other", WebSocketDebuggerURL: "ws://x", URL: "owepm://index.html"},
 			want: true,
 		},
+		{
+			name: "mission control page",
+			t: Target{
+				Type:                 "page",
+				WebSocketDebuggerURL: "ws://x",
+				Title:                "Mission Control - Lunar Client",
+				URL:                  "file:///C:/somewhere/mission-control.html",
+			},
+			want: true,
+		},
+		{
+			name: "satellite page",
+			t: Target{
+				Type:                 "page",
+				WebSocketDebuggerURL: "ws://x",
+				URL:                  "file:///x/satellite.html",
+			},
+			want: true,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -29,9 +29,10 @@ type Settings struct {
 func Load() Settings {
 	s := Settings{
 		CDPHost:      "127.0.0.1",
-		CDPPort:      0, // auto unless LUNAR_CDP_PORT is set
+		CDPPort:      0, // auto free port unless LUNAR_CDP_PORT is set
 		StartTimeout: 90 * time.Second,
-		PollInterval: 2 * time.Second,
+		// Faster than 2s so Mission Control / satellite windows get armed quickly.
+		PollInterval: 750 * time.Millisecond,
 		LunarExe:     os.Getenv("LUNAR_EXE"),
 	}
 	if p := os.Getenv("LUNAR_CDP_PORT"); p != "" {

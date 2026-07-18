@@ -11,4 +11,4 @@ bin\lunar-adblock.exe
 
 Requires: Windows, Go 1.22+, Lunar Client installed.
 
-Optional: `set LUNAR_EXE=C:\path\to\Lunar Client.exe` if auto-detect fails.
+If Lunar is not auto-detected, a file picker opens. Optional: `set LUNAR_EXE=...`

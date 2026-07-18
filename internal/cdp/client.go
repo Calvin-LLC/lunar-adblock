@@ -63,7 +63,9 @@ func (c *Client) WaitReady(timeout time.Duration) error {
 // and evaluates expression (typically the ad-kill IIFE).
 //
 // armed tracks target keys already successfully injected so we only log the
-// first arm; we still re-evaluate on later polls so navigations stay covered.
+// first arm. We always re-evaluate: the page script re-runs nuke() so late
+// Overwolf fills and new windows (Mission Control, satellite) stay clean.
+// Failed targets are NOT marked armed so the next poll retries.
 func (c *Client) InjectScript(expression string, armed map[string]bool, logf func(string, ...any)) {
 	list, err := c.ListTargets()
 	if err != nil {
@@ -75,7 +77,8 @@ func (c *Client) InjectScript(expression string, armed map[string]bool, logf fun
 		}
 		key := t.Key()
 		if err := Evaluate(t.WebSocketDebuggerURL, expression); err != nil {
-			if !armed[key] && logf != nil {
+			// Allow retries forever; only dampen log spam after first failure line.
+			if logf != nil && !armed[key] {
 				logf("  inject fail [%s] %s: %v", t.Type, t.Label(), err)
 			}
 			continue

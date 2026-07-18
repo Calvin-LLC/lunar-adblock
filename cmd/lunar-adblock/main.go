@@ -30,7 +30,7 @@ func main() {
 	fmt.Println("lunar-adblock")
 	fmt.Println()
 
-	exe, err := lunar.FindExe(cfg.LunarExe)
+	exe, err := lunar.ResolveExe(cfg.LunarExe)
 	if err != nil {
 		exitErr(err)
 	}
