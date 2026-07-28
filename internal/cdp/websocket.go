@@ -1,14 +1,17 @@
 package cdp
 
 import (
+	"bufio"
 	"crypto/rand"
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
-	"strings"
+	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -19,6 +22,14 @@ import (
 // Implemented with the standard library only (no gorilla/websocket) so the
 // binary stays dependency-free and easy to audit.
 func Evaluate(wsURL, expression string) error {
+	return evaluate(wsURL, expression, true)
+}
+
+func evaluateCurrent(wsURL, expression string) error {
+	return evaluate(wsURL, expression, false)
+}
+
+func evaluate(wsURL, expression string, sticky bool) error {
 	host, path, err := parseWSURL(wsURL)
 	if err != nil {
 		return err
@@ -31,15 +42,20 @@ func Evaluate(wsURL, expression string) error {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 
-	if err := wsUpgrade(conn, host, path); err != nil {
+	reader, err := wsUpgrade(conn, host, path)
+	if err != nil {
 		return err
 	}
 
-	// Best-effort enable + sticky inject; evaluate is the one we wait on (id=4).
+	// Best-effort enable; evaluate is the one we wait on (id=4).
 	_ = wsSendJSON(conn, 1, "Page.enable", nil)
-	_ = wsSendJSON(conn, 2, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
-		"source": expression,
-	})
+	if sticky {
+		if err := wsSendJSON(conn, 2, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
+			"source": expression,
+		}); err != nil {
+			return err
+		}
+	}
 	_ = wsSendJSON(conn, 3, "Runtime.enable", nil)
 	if err := wsSendJSON(conn, 4, "Runtime.evaluate", map[string]any{
 		"expression":    expression,
@@ -48,24 +64,26 @@ func Evaluate(wsURL, expression string) error {
 		return err
 	}
 
-	return waitForResult(conn, 4, 10*time.Second)
+	return waitForResult(conn, reader, 4, 10*time.Second)
 }
 
 func parseWSURL(wsURL string) (host, path string, err error) {
-	u := strings.TrimPrefix(wsURL, "ws://")
-	u = strings.TrimPrefix(u, "wss://")
-	parts := strings.SplitN(u, "/", 2)
-	if len(parts) != 2 {
-		return "", "", fmt.Errorf("invalid websocket url")
+	u, err := url.Parse(wsURL)
+	if err != nil || u.Scheme != "ws" || u.Host == "" || u.Path == "" {
+		return "", "", fmt.Errorf("invalid websocket url %q", wsURL)
 	}
-	return parts[0], "/" + parts[1], nil
+	path = u.EscapedPath()
+	if u.RawQuery != "" {
+		path += "?" + u.RawQuery
+	}
+	return u.Host, path, nil
 }
 
 // wsUpgrade performs the HTTP/1.1 WebSocket handshake.
-func wsUpgrade(conn net.Conn, host, path string) error {
+func wsUpgrade(conn net.Conn, host, path string) (*bufio.Reader, error) {
 	key := make([]byte, 16)
 	if _, err := rand.Read(key); err != nil {
-		return err
+		return nil, err
 	}
 	secKey := base64.StdEncoding.EncodeToString(key)
 
@@ -74,20 +92,23 @@ func wsUpgrade(conn net.Conn, host, path string) error {
 		path, host, secKey,
 	)
 	if _, err := conn.Write([]byte(req)); err != nil {
-		return err
+		return nil, err
 	}
 
-	buf := make([]byte, 4096)
-	n, err := conn.Read(buf)
+	reader := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(reader, nil)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("invalid websocket upgrade response: %w", err)
 	}
-	head := string(buf[:n])
-	// Chromium responds with "HTTP/1.1 101 ..."
-	if !strings.Contains(head, " 101 ") {
-		return fmt.Errorf("websocket upgrade failed")
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		return nil, fmt.Errorf("websocket upgrade failed: %s", resp.Status)
 	}
-	return nil
+	accept := sha1.Sum([]byte(secKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	wantAccept := base64.StdEncoding.EncodeToString(accept[:])
+	if resp.Header.Get("Sec-WebSocket-Accept") != wantAccept {
+		return nil, fmt.Errorf("websocket upgrade failed: invalid Sec-WebSocket-Accept")
+	}
+	return reader, nil
 }
 
 func wsSendJSON(conn net.Conn, id int, method string, params any) error {
@@ -139,18 +160,25 @@ func writeClientFrame(w io.Writer, payload []byte) error {
 	return err
 }
 
-// readServerFrame parses one unmasked server→client frame from buf.
+// readServerFrame parses one unmasked serverâ†’client frame from buf.
 // consumed==0 means need more bytes.
 func readServerFrame(buf []byte) (payload []byte, consumed int, err error) {
 	if len(buf) < 2 {
 		return nil, 0, nil
 	}
+	if buf[0]&0x80 == 0 {
+		return nil, 0, fmt.Errorf("fragmented websocket frames are unsupported")
+	}
+	if buf[0]&0x0f == 0 || buf[0]&0x0f > 2 {
+		return nil, 0, fmt.Errorf("unsupported websocket opcode 0x%x", buf[0]&0x0f)
+	}
 	b1 := buf[1]
 	masked := b1&0x80 != 0
-	length := int(b1 & 0x7f)
+	lengthCode := b1 & 0x7f
+	length := int(lengthCode)
 	off := 2
 
-	switch length {
+	switch lengthCode {
 	case 126:
 		if len(buf) < 4 {
 			return nil, 0, nil
@@ -161,7 +189,11 @@ func readServerFrame(buf []byte) (payload []byte, consumed int, err error) {
 		if len(buf) < 10 {
 			return nil, 0, nil
 		}
-		length = int(binary.BigEndian.Uint64(buf[2:10]))
+		largeLength := binary.BigEndian.Uint64(buf[2:10])
+		if largeLength > uint64(^uint(0)>>1) {
+			return nil, 0, fmt.Errorf("websocket frame is too large")
+		}
+		length = int(largeLength)
 		off = 10
 	}
 
@@ -185,14 +217,14 @@ func readServerFrame(buf []byte) (payload []byte, consumed int, err error) {
 	return payload, off + length, nil
 }
 
-func waitForResult(conn net.Conn, wantID int, timeout time.Duration) error {
+func waitForResult(conn net.Conn, reader io.Reader, wantID int, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	var data []byte
 	tmp := make([]byte, 8192)
 
 	for time.Now().Before(deadline) {
 		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		n, err := conn.Read(tmp)
+		n, err := reader.Read(tmp)
 		if n > 0 {
 			data = append(data, tmp[:n]...)
 		}

@@ -1,14 +1,44 @@
 # lunar-adblock
 
-Windows wrapper that launches Lunar Client without launcher ads (CDP inject; no install files modified).
+Removes ads from Lunar Client by injecting a small DOM cleanup script via
+Chromium DevTools. No Lunar files are modified.
 
-## Usage
+ 
 
-```bat
-go build -ldflags="-s -w" -o bin\lunar-adblock.exe .\cmd\lunar-adblock
-bin\lunar-adblock.exe
+## Use
+
+```powershell
+.\lunar-adblock.exe
 ```
 
-Requires: Windows, Go 1.22+, Lunar Client installed.
+Lunar launches automatically with ads stripped. Close Lunar when done.
 
-If Lunar is not auto-detected, a file picker opens. Optional: `set LUNAR_EXE=...`
+**Custom install path:**
+
+```powershell
+$env:LUNAR_EXE = 'C:\Games\Lunar Client\Lunar Client.exe'
+.\lunar-adblock.exe
+```
+
+**Auto-click "LAUNCH GAME"** (hands-free start):
+
+```powershell
+.\lunar-adblock.exe --auto-launch
+```
+
+## Build From Source
+
+Requires Go 1.22+.
+
+```powershell
+.\scripts\build.ps1
+```
+
+## Limitations
+
+Lunar Client updates can change ad components. Open an issue with your Lunar
+version if ads return.
+
+## License
+
+MIT

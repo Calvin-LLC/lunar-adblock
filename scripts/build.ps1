@@ -9,6 +9,7 @@ if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
 
 New-Item -ItemType Directory -Force -Path (Join-Path $Root "bin") | Out-Null
 $out = Join-Path $Root "bin\lunar-adblock.exe"
-go build -ldflags="-s -w" -o $out .\cmd\lunar-adblock
+$env:CGO_ENABLED = "0"
+go build -trimpath -ldflags="-s -w" -o $out .\cmd\lunar-adblock
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "Built $out"

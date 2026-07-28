@@ -2,10 +2,13 @@
 package lunar
 
 import (
+	"encoding/csv"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,12 +24,15 @@ const ProcessName = "Lunar Client.exe"
 //  3. %ProgramFiles%\Lunar Client\ and %ProgramFiles(x86)%\...
 //  4. shallow scan under %LOCALAPPDATA%\Programs (custom install folders)
 func FindExe(explicit string) (string, error) {
-	var candidates []string
-
 	if explicit != "" {
-		candidates = append(candidates, explicit)
+		cleaned := filepath.Clean(explicit)
+		if st, err := os.Stat(cleaned); err == nil && !st.IsDir() {
+			return cleaned, nil
+		}
+		return "", fmt.Errorf("explicit Lunar Client path does not exist: %s", explicit)
 	}
 
+	var candidates []string
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		candidates = append(candidates,
 			filepath.Join(local, "Programs", "Lunar Client", ProcessName),
@@ -42,9 +48,6 @@ func FindExe(explicit string) (string, error) {
 	}
 
 	for _, c := range candidates {
-		if c == "" {
-			continue
-		}
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {
 			return c, nil
 		}
@@ -66,40 +69,76 @@ func FindExe(explicit string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf(
-		"%s not found — install Lunar Client or set LUNAR_EXE to the full path",
-		ProcessName,
-	)
+	return "", fmt.Errorf("%s not found - install Lunar Client or set LUNAR_EXE to the full path", ProcessName)
 }
 
 // StopAll force-kills the Electron process tree by image name.
 // Needed so we can relaunch with our CDP flags; an already-running instance
 // without debugging would leave us nothing to attach to.
-func StopAll() {
-	// /T kills child processes; /F forces. Ignore errors if nothing is running.
-	_ = exec.Command("taskkill", "/F", "/T", "/IM", ProcessName).Run()
-	// Brief settle so file locks / ports drop on slow disks / AV.
-	time.Sleep(1500 * time.Millisecond)
+func StopAll() error {
+	if !Running() {
+		return nil
+	}
+
+	// /T kills child processes; /F forces. The wrapper owns the relaunch, so
+	// starting before the old tree is gone can attach to the wrong CDP server.
+	if err := exec.Command("taskkill", "/F", "/T", "/IM", ProcessName).Run(); err != nil && Running() {
+		return fmt.Errorf("stop running %s: %w", ProcessName, err)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for Running() && time.Now().Before(deadline) {
+		time.Sleep(250 * time.Millisecond)
+	}
+	if Running() {
+		return fmt.Errorf("timed out waiting for %s to exit", ProcessName)
+	}
+	return nil
 }
 
 // Running reports whether any Lunar Client.exe is in the process list.
 func Running() bool {
-	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+ProcessName, "/NH").Output()
+	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+ProcessName, "/FO", "CSV", "/NH").Output()
 	if err != nil {
 		return false
 	}
-	return strings.Contains(string(out), ProcessName)
+
+	reader := csv.NewReader(strings.NewReader(string(out)))
+	for {
+		record, err := reader.Read()
+		if err == io.EOF {
+			return false
+		}
+		if err != nil || len(record) < 2 {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(record[0]), ProcessName) {
+			continue
+		}
+		// A CSV record with a valid PID is a real process row. This avoids
+		// matching localized tasklist status text or a similarly named image.
+		if _, err := strconv.ParseUint(strings.TrimSpace(record[1]), 10, 32); err == nil {
+			return true
+		}
+	}
 }
 
 // Start launches Lunar with Chromium remote-debugging enabled on port.
-// Extra args are appended after the CDP flags (passthrough for the user).
+// Extra args are passed through before the wrapper-owned CDP flags.
 // Working directory is set to the exe directory so relative resource loads work
 // for non-standard installs.
 func Start(exe string, cdpPort int, extraArgs []string) (*exec.Cmd, error) {
-	args := append([]string{
+	if cdpPort < 1 || cdpPort > 65535 {
+		return nil, fmt.Errorf("CDP port must be between 1 and 65535 (got %d)", cdpPort)
+	}
+
+	// Keep the CDP listener loopback-only and prevent passthrough args from
+	// silently overriding the port or bind address.
+	args := append([]string{}, extraArgs...)
+	args = append(args,
 		fmt.Sprintf("--remote-debugging-port=%d", cdpPort),
-		"--remote-allow-origins=*", // recent Chromium requires this for non-browser CDP clients
-	}, extraArgs...)
+		"--remote-debugging-address=127.0.0.1",
+		"--remote-allow-origins=*")
 
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)

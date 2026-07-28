@@ -1,23 +1,28 @@
 .PHONY: build test clean
 
+BIN := bin/lunar-adblock.exe
+
 ifeq ($(OS),Windows_NT)
-BIN := bin/lunar-adblock.exe
+GOENV :=
 MKDIR := if not exist bin mkdir bin
+CLEAN_BIN := powershell -NoProfile -Command "if (Test-Path '$(BIN)') { Remove-Item -Force '$(BIN)' }"
 else
-# Cross-compile Windows binary from Unix hosts.
-BIN := bin/lunar-adblock.exe
+# Cross-compile the release binary from Unix-like hosts.
+GOENV := GOOS=windows GOARCH=amd64 CGO_ENABLED=0
 MKDIR := mkdir -p bin
-export GOOS := windows
-export GOARCH := amd64
+CLEAN_BIN := rm -f $(BIN)
 endif
 
 build:
 	@$(MKDIR)
-	go build -ldflags="-s -w" -o $(BIN) ./cmd/lunar-adblock
+	$(GOENV) go build -trimpath -ldflags="-s -w" -o $(BIN) ./cmd/lunar-adblock
 
 test:
 	go test ./...
 
+vet:
+	go vet ./...
+
 clean:
 	go clean
-	rm -f bin/lunar-adblock.exe 2>/dev/null || del /q bin\lunar-adblock.exe 2>nul || true
+	@$(CLEAN_BIN)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -26,7 +27,7 @@ func NewClient(host string, port int) *Client {
 }
 
 func (c *Client) listURL() string {
-	return fmt.Sprintf("http://%s:%d/json/list", c.Host, c.Port)
+	return "http://" + net.JoinHostPort(c.Host, fmt.Sprintf("%d", c.Port)) + "/json/list"
 }
 
 // ListTargets returns current debugger targets, or an error if CDP is down.
@@ -36,6 +37,10 @@ func (c *Client) ListTargets() ([]Target, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, res.Body)
+		return nil, fmt.Errorf("CDP returned HTTP %s", res.Status)
+	}
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return nil, err
@@ -76,7 +81,13 @@ func (c *Client) InjectScript(expression string, armed map[string]bool, logf fun
 			continue
 		}
 		key := t.Key()
-		if err := Evaluate(t.WebSocketDebuggerURL, expression); err != nil {
+		var err error
+		if armed[key] {
+			err = evaluateCurrent(t.WebSocketDebuggerURL, expression)
+		} else {
+			err = Evaluate(t.WebSocketDebuggerURL, expression)
+		}
+		if err != nil {
 			// Allow retries forever; only dampen log spam after first failure line.
 			if logf != nil && !armed[key] {
 				logf("  inject fail [%s] %s: %v", t.Type, t.Label(), err)

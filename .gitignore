@@ -1,31 +1,34 @@
-# Build artifacts
-/bin/*
-!/bin/.gitkeep
+# Binaries
 *.exe
+*.dll
+*.so
+*.dylib
+/bin/
+!bin/.gitkeep
+
+# Test artifacts
 *.test
 *.out
-*.dll
+*.prof
 
 # Go
 vendor/
 
-# IDE / OS
+# IDE
 .idea/
 .vscode/
 *.swp
+*.swo
 *~
+
+# OS
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Local / secrets
+# Environment / secrets
 .env
 .env.*
-*.log
 
-# Old experiment leftovers (never commit)
-/native/
-/node_modules/
-/references/
-/tools/
-/src/
+# Tooling
+.mimocode/

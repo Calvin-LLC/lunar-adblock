@@ -3,6 +3,7 @@ package lunar
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 // ResolveExe finds Lunar Client.exe using, in order:
@@ -14,9 +15,13 @@ import (
 //
 // Nothing here is machine-specific beyond env vars Windows provides.
 func ResolveExe(explicit string) (string, error) {
-	if explicit != "" && fileExists(explicit) {
-		SaveCachedExe(explicit)
-		return explicit, nil
+	if explicit != "" {
+		cleaned := filepath.Clean(explicit)
+		if !fileExists(cleaned) {
+			return "", fmt.Errorf("LUNAR_EXE does not point to a file: %s", cleaned)
+		}
+		SaveCachedExe(cleaned)
+		return cleaned, nil
 	}
 
 	if running := FindRunningPath(); running != "" {

@@ -27,6 +27,14 @@ func main() {
 		exitErr(err)
 	}
 
+	// Consume our own flags before anything is forwarded to Chromium; unknown
+	// flags on the Chromium side are logged but harmless, we strip anyway so
+	// the exe's arg list is exactly what Lunar expects.
+	wrapperArgs, lunarArgs := splitOwnFlags(os.Args[1:])
+	if wrapperArgs.autoLaunch {
+		cfg.AutoLaunch = true
+	}
+
 	fmt.Println("lunar-adblock")
 	fmt.Println()
 
@@ -35,12 +43,17 @@ func main() {
 		exitErr(err)
 	}
 	fmt.Println("Lunar:", exe)
+	if cfg.AutoLaunch {
+		fmt.Println("Auto-launch: ON  (clicking LAUNCH GAME on the Launchpad tab)")
+	}
 
 	fmt.Println("Stopping any running Lunar Client...")
-	lunar.StopAll()
+	if err := lunar.StopAll(); err != nil {
+		exitErr(err)
+	}
 
 	fmt.Printf("Starting Lunar (CDP %s:%d)...\n", cfg.CDPHost, cfg.CDPPort)
-	cmd, err := lunar.Start(exe, cfg.CDPPort, os.Args[1:])
+	cmd, err := lunar.Start(exe, cfg.CDPPort, lunarArgs)
 	if err != nil {
 		exitErr(err)
 	}
@@ -48,13 +61,18 @@ func main() {
 	client := cdp.NewClient(cfg.CDPHost, cfg.CDPPort)
 	if err := client.WaitReady(cfg.StartTimeout); err != nil {
 		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
 		exitErr(err)
 	}
 	fmt.Println("CDP ready.")
 
 	armed := make(map[string]bool)
+	armedLaunch := make(map[string]bool)
 	logf := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
 	client.InjectScript(script.Kill, armed, logf)
+	if cfg.AutoLaunch {
+		client.InjectScript(script.AutoLaunch, armedLaunch, logf)
+	}
 
 	fmt.Println()
 	fmt.Println("Use Lunar as normal. Close Lunar when done.")
@@ -67,19 +85,49 @@ func main() {
 		close(rootDone)
 	}()
 
-	runUntilLunarExits(client, armed, logf, cfg.PollInterval, rootDone)
+	runUntilLunarExits(client, armed, armedLaunch, cfg.AutoLaunch, logf, cfg.PollInterval, rootDone)
 	fmt.Println("Lunar closed.")
+}
+
+// wrapperFlags holds flags this wrapper consumes itself (not forwarded to Lunar).
+type wrapperFlags struct {
+	autoLaunch bool
+}
+
+// splitOwnFlags pulls wrapper-owned flags out of argv and returns the rest to
+// be forwarded to Lunar Client. Accepts both --auto-launch and -auto-launch
+// (Go/Chromium single-dash long form).
+func splitOwnFlags(argv []string) (wrapperFlags, []string) {
+	var w wrapperFlags
+	rest := make([]string, 0, len(argv))
+	for _, a := range argv {
+		switch a {
+		case "--auto-launch", "-auto-launch":
+			w.autoLaunch = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return w, rest
 }
 
 // runUntilLunarExits keeps re-injecting until the process tree is gone.
 func runUntilLunarExits(
 	client *cdp.Client,
 	armed map[string]bool,
+	armedLaunch map[string]bool,
+	autoLaunch bool,
 	logf func(string, ...any),
 	poll time.Duration,
 	rootDone <-chan struct{},
 ) {
 	rootExited := false
+	inject := func() {
+		client.InjectScript(script.Kill, armed, logf)
+		if autoLaunch {
+			client.InjectScript(script.AutoLaunch, armedLaunch, logf)
+		}
+	}
 	for {
 		select {
 		case <-rootDone:
@@ -95,7 +143,7 @@ func runUntilLunarExits(
 			}
 		}
 
-		client.InjectScript(script.Kill, armed, logf)
+		inject()
 
 		if rootExited {
 			// Root is gone; a few more polls then quit even if a stray process remains.
@@ -103,7 +151,7 @@ func runUntilLunarExits(
 				if !lunar.Running() {
 					return
 				}
-				client.InjectScript(script.Kill, armed, logf)
+				inject()
 				time.Sleep(poll)
 			}
 			return
@@ -115,8 +163,9 @@ func runUntilLunarExits(
 
 func exitErr(err error) {
 	fmt.Fprintln(os.Stderr, "error:", err)
-	// Double-click users often have no console history — pause so they can read.
-	fmt.Fprintln(os.Stderr, "Press Enter to exit...")
-	_, _ = fmt.Scanln()
+	if info, statErr := os.Stdin.Stat(); statErr == nil && info.Mode()&os.ModeCharDevice != 0 {
+		fmt.Fprintln(os.Stderr, "Press Enter to exit...")
+		_, _ = fmt.Fscanln(os.Stdin)
+	}
 	os.Exit(1)
 }
