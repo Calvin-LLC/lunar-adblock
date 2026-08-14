@@ -112,6 +112,11 @@ const Kill = `(function () {
 
   const nuke = () => {
     try {
+      // 0) Overwolf monsdk "adview" document (Lunar 3.7+): the whole page is
+      // an ad slot, so kill the container before any creative can load.
+      const adContainer = document.getElementById && document.getElementById("adContainer");
+      if (adContainer) hide(adContainer);
+
       // 1) Overwolf high-impact / performance hosts (all placements).
       document.querySelectorAll("owadview").forEach((n) => {
         hide(n);

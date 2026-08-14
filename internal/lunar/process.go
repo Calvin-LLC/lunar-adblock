@@ -140,6 +140,14 @@ func Start(exe string, cdpPort int, extraArgs []string) (*exec.Cmd, error) {
 		"--remote-debugging-address=127.0.0.1",
 		"--remote-allow-origins=*")
 
+	// Chromium 136+ disables remote debugging when no explicit --user-data-dir
+	// is passed (Lunar 3.7.x ships Chromium 142, so the CDP flags were being
+	// silently dropped). Hand Lunar its own profile so debugging comes up
+	// without logging the user out.
+	if udd := ProfileDir(); udd != "" {
+		args = append(args, "--user-data-dir="+udd)
+	}
+
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Stdout = nil

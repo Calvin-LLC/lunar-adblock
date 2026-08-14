@@ -15,10 +15,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/h6nja/lunar-adblock/internal/cdp"
-	"github.com/h6nja/lunar-adblock/internal/config"
-	"github.com/h6nja/lunar-adblock/internal/lunar"
-	"github.com/h6nja/lunar-adblock/internal/script"
+	"github.com/Calvin-LLC/lunar-adblock/internal/cdp"
+	"github.com/Calvin-LLC/lunar-adblock/internal/config"
+	"github.com/Calvin-LLC/lunar-adblock/internal/lunar"
+	"github.com/Calvin-LLC/lunar-adblock/internal/script"
 )
 
 func main() {

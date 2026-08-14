@@ -1,3 +1,3 @@
-module github.com/h6nja/lunar-adblock
+module github.com/Calvin-LLC/lunar-adblock
 
 go 1.22
