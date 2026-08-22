@@ -7,8 +7,8 @@ import (
 )
 
 // cacheFile is a short-lived reminder of a user-picked install path.
-// Lives under the system temp dir so disk cleanup tools can remove it;
-// we never write under %APPDATA% / install folders.
+// Lives under the system temp dir so disk cleanup tools can remove it.
+// Never written under %APPDATA% or install folders.
 func cacheFile() string {
 	return filepath.Join(os.TempDir(), "lunar-adblock-lunar-exe-path.txt")
 }

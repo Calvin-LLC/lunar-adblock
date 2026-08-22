@@ -173,7 +173,7 @@ func download(client *http.Client, url, path string) error {
 	return os.Rename(tmp, path)
 }
 
-// dirWritable probes whether we can create files in dir.
+// dirWritable probes whether files can be created in dir.
 func dirWritable(dir string) bool {
 	probe, err := os.CreateTemp(dir, "lunar-adblock-write-test-*")
 	if err != nil {

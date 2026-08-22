@@ -1,9 +1,9 @@
 # lunar-adblock remote blocklist
 #
-# Domains listed here are added to Chromium's --host-rules on every launch,
-# so new ad networks can be blocked by editing this file only - no new
-# release needed. One domain per line; leading "*." also blocks subdomains.
-# Lines starting with # are ignored.
+# Domains listed here are added to Chromium's --host-rules on every launch.
+# Edit this file to block a new ad network. No new release needed. One domain
+# per line. A leading "*." also blocks subdomains. Lines starting with # are
+# ignored.
 #
 # The default blocklist is baked into the binary (internal/lunar/process.go):
 #   *.overwolf.com  (Overwolf ad SDK + adview + house ads)
@@ -11,8 +11,8 @@
 #   *.doubleclick.net  (DFP / dynamic ads)
 #   *.googleadservices.com  (Google ad services)
 #   assets.lunarclientprod.com / launcherassets.lunarclientprod.com
-#     (Lunar's own house-ad CDN: banner, tiles, promo videos - the
-#     api.lunarclientprod.com endpoint stays open for game info)
+#     (Lunar house-ad CDN: banner, tiles, promo videos.
+#     api.lunarclientprod.com stays open for game info.)
 #
 # Additions land here when Overwolf or a partner moves ad delivery to a new
 # host.

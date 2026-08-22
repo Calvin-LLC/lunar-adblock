@@ -60,12 +60,11 @@ func FindExe() (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("%s not found - install Lunar Client, or a file dialog will ask you to locate it", ProcessName)
+	return "", fmt.Errorf("%s not found. Install Lunar Client, or a file dialog will ask you to locate it", ProcessName)
 }
 
 // StopAll force-kills the Electron process tree by image name.
-// Needed so we can relaunch with our CDP flags; an already-running instance
-// without debugging would leave us nothing to attach to.
+// An already-running instance without debugging would leave nothing to attach to.
 func StopAll() error {
 	if !Running() {
 		return nil

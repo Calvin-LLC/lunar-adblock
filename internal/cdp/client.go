@@ -121,9 +121,10 @@ func (c *Client) Watch(
 // inject connects to each eligible target over the DevTools WebSocket and
 // evaluates expression (typically the ad-kill IIFE).
 //
-// armed tracks target keys already successfully injected so we only log the
-// first arm. We always re-evaluate: the page script re-runs nuke() so late
-// Overwolf fills and new windows (Mission Control, satellite) stay clean.
+// armed tracks target keys already successfully injected so the first arm
+// is the only log line. Re-evaluate always: the page script re-runs nuke()
+// so late Overwolf fills and new windows (Mission Control, satellite) stay
+// clean.
 // Failed targets are NOT marked armed so the next poll retries.
 func (c *Client) inject(expression string, armed map[string]bool, logf func(string, ...any)) {
 	list, err := c.ListTargets()
