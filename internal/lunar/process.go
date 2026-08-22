@@ -19,19 +19,10 @@ const ProcessName = "Lunar Client.exe"
 // FindExe returns the path to Lunar Client.exe.
 //
 // Search order:
-//  1. explicit path (caller / LUNAR_EXE)
-//  2. %LOCALAPPDATA%\Programs\Lunar Client\
-//  3. %ProgramFiles%\Lunar Client\ and %ProgramFiles(x86)%\...
-//  4. shallow scan under %LOCALAPPDATA%\Programs (custom install folders)
-func FindExe(explicit string) (string, error) {
-	if explicit != "" {
-		cleaned := filepath.Clean(explicit)
-		if st, err := os.Stat(cleaned); err == nil && !st.IsDir() {
-			return cleaned, nil
-		}
-		return "", fmt.Errorf("explicit Lunar Client path does not exist: %s", explicit)
-	}
-
+//  1. %LOCALAPPDATA%\Programs\Lunar Client\
+//  2. %ProgramFiles%\Lunar Client\ and %ProgramFiles(x86)%\...
+//  3. shallow scan under %LOCALAPPDATA%\Programs (custom install folders)
+func FindExe() (string, error) {
 	var candidates []string
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		candidates = append(candidates,
@@ -69,7 +60,7 @@ func FindExe(explicit string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("%s not found - install Lunar Client or set LUNAR_EXE to the full path", ProcessName)
+	return "", fmt.Errorf("%s not found - install Lunar Client, or a file dialog will ask you to locate it", ProcessName)
 }
 
 // StopAll force-kills the Electron process tree by image name.
@@ -127,7 +118,7 @@ func Running() bool {
 // Extra args are passed through before the wrapper-owned CDP flags.
 // Working directory is set to the exe directory so relative resource loads work
 // for non-standard installs.
-func Start(exe string, cdpPort int, extraArgs []string) (*exec.Cmd, error) {
+func Start(exe string, cdpPort int, extraArgs []string, extraBlock []string) (*exec.Cmd, error) {
 	if cdpPort < 1 || cdpPort > 65535 {
 		return nil, fmt.Errorf("CDP port must be between 1 and 65535 (got %d)", cdpPort)
 	}
@@ -148,6 +139,11 @@ func Start(exe string, cdpPort int, extraArgs []string) (*exec.Cmd, error) {
 		args = append(args, "--user-data-dir="+udd)
 	}
 
+	// Block the Overwolf/Google ad network at DNS level. This reaches every
+	// window including the launcher UI (which Lunar hides from CDP), so ads
+	// cannot load even when DOM injection can't reach the page.
+	args = append(args, "--host-rules="+hostRules(extraBlock))
+
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Stdout = nil
@@ -156,4 +152,108 @@ func Start(exe string, cdpPort int, extraArgs []string) (*exec.Cmd, error) {
 		return nil, fmt.Errorf("start Lunar: %w", err)
 	}
 	return cmd, nil
+}
+
+// TriggerLaunch asks the running Lunar instance to start the default profile
+// by handing it a lunarclient://launch deeplink via a throwaway second
+// instance. Electron's single-instance lock forwards the URL to the running
+// app, which handles it without needing CDP access to the launcher window.
+func TriggerLaunch(exe string) error {
+	return exec.Command(exe, launchArgs()...).Start()
+}
+
+// launchArgs is the deeplink invocation pinned by TestLaunchArgs.
+func launchArgs() []string {
+	return []string{"lunarclient://launch"}
+}
+
+// AutoLaunch is the single auto-launch interface: it fires the
+// lunarclient://launch deeplink until the game's JVM appears, then watches
+// the JVM and re-fires if the launcher comes back without a game (crash
+// relaunch). Never fire the deeplink after the launcher has exited: a
+// throwaway second instance with no parent would start Lunar without CDP
+// or the network block.
+func AutoLaunch(exe string, logf func(string, ...any)) {
+	const attempts = 4
+	launchUntilGame(exe, attempts)
+	started := GameRunning()
+	if logf != nil && started {
+		logf("Auto-launch: game started")
+	}
+
+	for Running() {
+		if !GameRunning() {
+			if started && logf != nil {
+				logf("Auto-launch: relaunching after crash")
+			}
+			launchUntilGame(exe, attempts)
+			if !started && GameRunning() {
+				started = true
+				if logf != nil {
+					logf("Auto-launch: game started")
+				}
+			}
+		}
+		if !Running() {
+			return
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+// launchUntilGame fires the deeplink until the JVM appears, the launcher
+// exits, or attempts is exhausted. Lunar drops early URLs while its
+// deeplink module is still loading, so a miss is retried.
+func launchUntilGame(exe string, attempts int) {
+	for i := 0; i < attempts && Running() && !GameRunning(); i++ {
+		if err := TriggerLaunch(exe); err != nil {
+			return
+		}
+		deadline := time.Now().Add(45 * time.Second)
+		for time.Now().Before(deadline) && Running() && !GameRunning() {
+			time.Sleep(3 * time.Second)
+		}
+	}
+}
+
+// GameRunning reports whether the Minecraft JVM is up. The game is the only
+// java.exe/javaw.exe process Lunar spawns on the wrapper's watch, so its
+// presence means the launch succeeded.
+func GameRunning() bool {
+	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq java.exe", "/FO", "CSV", "/NH").Output()
+	if err != nil {
+		return false
+	}
+	if strings.Contains(string(out), "java.exe") {
+		return true
+	}
+	out, err = exec.Command("tasklist", "/FI", "IMAGENAME eq javaw.exe", "/FO", "CSV", "/NH").Output()
+	return err == nil && strings.Contains(string(out), "javaw.exe")
+}
+
+// hostRules returns the Chromium --host-rules value used to block ad
+// delivery: the Overwolf ad SDK + adview page (overwolf.com), Google AdSense
+// (googlesyndication.com) and DFP/creative hosts (doubleclick.net,
+// googleadservices.com). extra holds domains from the remote blocklist.
+func hostRules(extra []string) string {
+	// Lunar serves its house ads / CRN creatives (banner + tiles + promo
+	// videos) from its own ad CDN: assets.lunarclientprod.com and
+	// launcherassets.lunarclientprod.com. api.lunarclientprod.com (game info,
+	// launch config) and everything on *.lunarclientcdn.com stay open.
+	rules := []string{
+		"MAP *.overwolf.com 0.0.0.0",
+		"MAP *.googlesyndication.com 0.0.0.0",
+		"MAP *.doubleclick.net 0.0.0.0",
+		"MAP *.googleadservices.com 0.0.0.0",
+		"MAP assets.lunarclientprod.com 0.0.0.0",
+		"MAP launcherassets.lunarclientprod.com 0.0.0.0",
+	}
+	for _, d := range extra {
+		d = strings.TrimSpace(d)
+		if d == "" || strings.ContainsAny(d, " \t,") {
+			continue
+		}
+		rules = append(rules, "MAP "+d+" 0.0.0.0")
+	}
+	return strings.Join(rules, ", ")
 }

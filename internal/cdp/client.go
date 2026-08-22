@@ -64,14 +64,68 @@ func (c *Client) WaitReady(timeout time.Duration) error {
 	return fmt.Errorf("CDP not available on %s:%d within %s", c.Host, c.Port, timeout)
 }
 
-// InjectScript connects to each eligible target over the DevTools WebSocket
-// and evaluates expression (typically the ad-kill IIFE).
+// Watch re-injects scripts into every eligible CDP target until Lunar is
+// gone. Armed maps stay inside. rootDone may be nil.
+func (c *Client) Watch(
+	scripts []string,
+	logf func(string, ...any),
+	poll time.Duration,
+	running func() bool,
+	rootDone <-chan struct{},
+) {
+	armed := make([]map[string]bool, len(scripts))
+	for i := range armed {
+		armed[i] = make(map[string]bool)
+	}
+	injectAll := func() {
+		for i, expression := range scripts {
+			c.inject(expression, armed[i], logf)
+		}
+	}
+
+	rootExited := false
+	for {
+		select {
+		case <-rootDone:
+			rootExited = true
+		default:
+		}
+
+		if !running() {
+			// Avoid racing a brief gap between kill and child spawn.
+			time.Sleep(2 * time.Second)
+			if !running() {
+				return
+			}
+		}
+
+		injectAll()
+
+		if rootExited {
+			// Root is gone; a few more polls then quit even if a stray
+			// process remains.
+			for i := 0; i < 10; i++ {
+				if !running() {
+					return
+				}
+				injectAll()
+				time.Sleep(poll)
+			}
+			return
+		}
+
+		time.Sleep(poll)
+	}
+}
+
+// inject connects to each eligible target over the DevTools WebSocket and
+// evaluates expression (typically the ad-kill IIFE).
 //
 // armed tracks target keys already successfully injected so we only log the
 // first arm. We always re-evaluate: the page script re-runs nuke() so late
 // Overwolf fills and new windows (Mission Control, satellite) stay clean.
 // Failed targets are NOT marked armed so the next poll retries.
-func (c *Client) InjectScript(expression string, armed map[string]bool, logf func(string, ...any)) {
+func (c *Client) inject(expression string, armed map[string]bool, logf func(string, ...any)) {
 	list, err := c.ListTargets()
 	if err != nil {
 		return

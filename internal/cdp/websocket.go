@@ -160,7 +160,7 @@ func writeClientFrame(w io.Writer, payload []byte) error {
 	return err
 }
 
-// readServerFrame parses one unmasked serverâ†’client frame from buf.
+// readServerFrame parses one unmasked server->client frame from buf.
 // consumed==0 means need more bytes.
 func readServerFrame(buf []byte) (payload []byte, consumed int, err error) {
 	if len(buf) < 2 {

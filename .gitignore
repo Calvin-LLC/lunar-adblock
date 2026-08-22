@@ -4,7 +4,6 @@
 *.so
 *.dylib
 /bin/
-!bin/.gitkeep
 
 # Test artifacts
 *.test
@@ -26,9 +25,10 @@ vendor/
 Thumbs.db
 desktop.ini
 
-# Environment / secrets
+# Secrets
 .env
 .env.*
 
 # Tooling
 .mimocode/
+.pi/

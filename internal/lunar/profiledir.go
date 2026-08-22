@@ -9,15 +9,12 @@ import (
 //
 // Chromium 136+ refuses to start the remote-debugging server when no explicit
 // --user-data-dir is passed, so the wrapper must hand Lunar its own profile
-// dir — never a throwaway copy, which would log the user out.
+// dir - never a throwaway copy, which would log the user out.
 //
 // Lunar picks its profile dir in its own JS (app.setPath), not in any
 // documented config, so we score the candidates by real-usage evidence and
 // fall back to the dir current builds use.
 func ProfileDir() string {
-	if p := os.Getenv("LUNAR_PROFILE_DIR"); p != "" {
-		return p
-	}
 	best, bestScore := "", -1
 	for _, c := range profileCandidates() {
 		if s := profileEvidence(c); s > bestScore {

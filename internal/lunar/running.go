@@ -6,7 +6,7 @@ import (
 )
 
 // FindRunningPath returns the full path of a live Lunar Client.exe, if any.
-// Useful when the install is non-standard but the app is (or was) running —
+// Useful when the install is non-standard but the app is (or was) running -
 // works on any machine without hardcoding drive letters.
 func FindRunningPath() string {
 	// PowerShell is available on supported Windows versions Lunar runs on.

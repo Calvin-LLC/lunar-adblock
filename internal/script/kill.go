@@ -39,7 +39,7 @@ const Kill = `(function () {
     }
   };
 
-  // Loose placement heuristics (OR of dimensions — not AND of exact sizes).
+  // Loose placement heuristics (OR of dimensions - not AND of exact sizes).
   // Mission Control top ~400x60, main ~400x600; home ~400x300; satellite ~160x600.
   const looksLikePlacement = (el) => {
     const r = rect(el);
@@ -65,7 +65,7 @@ const Kill = `(function () {
   };
 
   // Locale-agnostic: Lunar uses i18n key promotion.advertisement; English is
-  // "Advertisement" but other languages differ — also match role/structure.
+  // "Advertisement" but other languages differ - also match role/structure.
   const adishText = (s) => {
     s = (s || "").toLowerCase();
     if (!s) return false;

@@ -33,18 +33,3 @@ func TestProfileEvidence_usedOutscoresFresh(t *testing.T) {
 		t.Fatalf("used dir (%d) should outscore fresh dir (%d)", usedScore, freshScore)
 	}
 }
-
-func TestProfileDir_envOverride(t *testing.T) {
-	old, had := os.LookupEnv("LUNAR_PROFILE_DIR")
-	t.Cleanup(func() {
-		if had {
-			_ = os.Setenv("LUNAR_PROFILE_DIR", old)
-		} else {
-			_ = os.Unsetenv("LUNAR_PROFILE_DIR")
-		}
-	})
-	_ = os.Setenv("LUNAR_PROFILE_DIR", `C:\custom\profile`)
-	if got := ProfileDir(); got != `C:\custom\profile` {
-		t.Fatalf("ProfileDir() = %q, want env override", got)
-	}
-}

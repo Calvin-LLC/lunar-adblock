@@ -1,6 +1,8 @@
-.PHONY: build test clean
+.PHONY: build test vet clean
 
 BIN := bin/lunar-adblock.exe
+VERSION := $(shell git describe --tags --abbrev=0 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X main.version=$(VERSION)
 
 ifeq ($(OS),Windows_NT)
 GOENV :=
@@ -15,7 +17,7 @@ endif
 
 build:
 	@$(MKDIR)
-	$(GOENV) go build -trimpath -ldflags="-s -w" -o $(BIN) ./cmd/lunar-adblock
+	$(GOENV) go build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN) ./cmd/lunar-adblock
 
 test:
 	go test ./...

@@ -1,9 +1,6 @@
 # lunar-adblock
 
-Removes ads from Lunar Client by injecting a small DOM cleanup script via
-Chromium DevTools. No Lunar files are modified.
-
- 
+Removes ads from Lunar Client. Does not touch Lunar's install files.
 
 ## Use
 
@@ -11,46 +8,66 @@ Chromium DevTools. No Lunar files are modified.
 .\lunar-adblock.exe
 ```
 
-Lunar launches automatically with ads stripped. Close Lunar when done.
+Lunar starts with ads blocked. Close Lunar when you are done.
 
-**Custom install path:**
+If Lunar lives somewhere unusual, a file dialog asks for `Lunar Client.exe`
+the first time.
 
-```powershell
-$env:LUNAR_EXE = 'C:\Games\Lunar Client\Lunar Client.exe'
-.\lunar-adblock.exe
-```
-
-**Auto-click "LAUNCH GAME"** (hands-free start):
+Start the default Minecraft profile without clicking Launch:
 
 ```powershell
 .\lunar-adblock.exe --auto-launch
 ```
 
+That sends `lunarclient://launch` to the running launcher. Lunar drops early
+URLs while its launch module is still loading, so this retries until the game
+JVM is up. If the game crashes and the launcher stays open, it sends the URL
+again.
+
 ## How it works
 
-Lunar is an Electron app (Chromium). The wrapper relaunches it with Chromium
-remote debugging enabled and injects a DOM cleanup script into every ad
-surface (the launcher windows and, on current Lunar, the Overwolf `adview`
-webview where ads actually render).
+Lunar is Electron (Chromium). The wrapper relaunches it with two kinds of
+blocking.
 
-Since Chromium 136, `--remote-debugging-port` is silently ignored unless an
-explicit `--user-data-dir` is passed — Lunar 3.7.x ships Chromium 142, so
-this wrapper automatically launches Lunar with its own detected profile
-directory. No Lunar files are modified and your login/settings are preserved.
+**Network block.** Chromium `--host-rules` maps Overwolf and Google ad hosts
+(`*.overwolf.com`, `*.googlesyndication.com`, `*.doubleclick.net`,
+`*.googleadservices.com`) and Lunar's house-ad CDN
+(`assets.lunarclientprod.com`, `launcherassets.lunarclientprod.com`) to
+`0.0.0.0`. Each launch also appends domains from `blocklist.txt`, including
+`*.` wildcards. This hits every window, even the launcher UI Lunar hides from
+debugging.
 
-## Build From Source
+**DOM injection.** Remote debugging stays on, and a cleanup script is injected
+into every ad surface in case something slips the network block.
 
-Requires Go 1.22+.
+Chromium 136+ ignores `--remote-debugging-port` unless `--user-data-dir` is
+set. Lunar 3.7.x ships Chromium 142, so the wrapper passes Lunar's own profile
+directory. Login and settings stay.
+
+## Auto-update and blocklist
+
+Release builds check GitHub Releases on launch and swap in a newer binary. A
+`dev` build never does.
+
+Add ad domains to `blocklist.txt` in this repo. Clients fetch it on the next
+launch. No new release needed.
+
+## Build from source
+
+Go 1.22+.
 
 ```powershell
 .\scripts\build.ps1
 ```
 
+Release binaries get the git tag and self-update. Local builds are stamped
+`dev`.
+
 ## Limitations
 
-Lunar updates can change how ads are delivered. The injection targets are
-heuristic, so a future Lunar may require a script update. If ads return, open
-an issue with your Lunar version (shown in `Lunar Client.exe` file properties).
+A Lunar update can change how ads arrive. The network list updates remotely.
+DOM targets are heuristics. If ads come back, open an issue with your Lunar
+version (file properties on `Lunar Client.exe`).
 
 ## License
 
