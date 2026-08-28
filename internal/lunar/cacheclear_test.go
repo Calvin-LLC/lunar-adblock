@@ -31,7 +31,6 @@ func TestClearCachedAds_clearsOncePerBuild(t *testing.T) {
 	if ClearCachedAds(profile, exe) {
 		t.Fatal("second call should be a no-op (same build)")
 	}
-	// Touching the exe (a Lunar update) clears again.
 	old := exe + ".old"
 	_ = os.Rename(exe, old)
 	if err := os.WriteFile(exe, []byte("MZ2"), 0o644); err != nil {

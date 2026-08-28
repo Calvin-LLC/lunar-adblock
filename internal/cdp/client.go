@@ -102,18 +102,22 @@ func (c *Client) Watch(
 		injectAll()
 
 		if rootExited {
-			// Root is gone; a few more polls then quit even if a stray
-			// process remains.
-			for i := 0; i < 10; i++ {
-				if !running() {
-					return
-				}
-				injectAll()
-				time.Sleep(poll)
-			}
+			drainAfterRoot(running, injectAll, poll)
 			return
 		}
 
+		time.Sleep(poll)
+	}
+}
+
+// drainAfterRoot gives a lingering process ten more injected polls after the
+// root process channel fires, then gives up.
+func drainAfterRoot(running func() bool, injectAll func(), poll time.Duration) {
+	for i := 0; i < 10; i++ {
+		if !running() {
+			return
+		}
+		injectAll()
 		time.Sleep(poll)
 	}
 }
@@ -143,7 +147,6 @@ func (c *Client) inject(expression string, armed map[string]bool, logf func(stri
 			err = Evaluate(t.WebSocketDebuggerURL, expression)
 		}
 		if err != nil {
-			// Allow retries forever; only dampen log spam after first failure line.
 			if logf != nil && !armed[key] {
 				logf("  inject fail [%s] %s: %v", t.Type, t.Label(), err)
 			}

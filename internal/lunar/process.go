@@ -44,7 +44,6 @@ func FindExe() (string, error) {
 		}
 	}
 
-	// Last resort: look one level under %LOCALAPPDATA%\Programs\* for the exe.
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		programs := filepath.Join(local, "Programs")
 		if entries, err := os.ReadDir(programs); err == nil {
@@ -122,26 +121,11 @@ func Start(exe string, cdpPort int, extraArgs []string, extraBlock []string) (*e
 		return nil, fmt.Errorf("CDP port must be between 1 and 65535 (got %d)", cdpPort)
 	}
 
-	// Keep the CDP listener loopback-only and prevent passthrough args from
-	// silently overriding the port or bind address.
-	args := append([]string{}, extraArgs...)
-	args = append(args,
-		fmt.Sprintf("--remote-debugging-port=%d", cdpPort),
-		"--remote-debugging-address=127.0.0.1",
-		"--remote-allow-origins=*")
+	args := append(extraArgs, cdpFlags(cdpPort, extraBlock)...)
 
-	// Chromium 136+ disables remote debugging when no explicit --user-data-dir
-	// is passed (Lunar 3.7.x ships Chromium 142, so the CDP flags were being
-	// silently dropped). Hand Lunar its own profile so debugging comes up
-	// without logging the user out.
 	if udd := ProfileDir(); udd != "" {
 		args = append(args, "--user-data-dir="+udd)
 	}
-
-	// Block the Overwolf/Google ad network at DNS level. This reaches every
-	// window including the launcher UI (which Lunar hides from CDP), so ads
-	// cannot load even when DOM injection can't reach the page.
-	args = append(args, "--host-rules="+hostRules(extraBlock))
 
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
@@ -151,6 +135,21 @@ func Start(exe string, cdpPort int, extraArgs []string, extraBlock []string) (*e
 		return nil, fmt.Errorf("start Lunar: %w", err)
 	}
 	return cmd, nil
+}
+
+// cdPFlags appends the wrapper-owned CDP and ad-blocking flags after any
+// passthrough args. Chromium keeps the last flag of a kind, so ordering here
+// is what stops a passthrough --remote-debugging-port from overriding ours.
+//
+// The Chromium 136+ --user-data-dir note lives in profiledir.go; the
+// --host-rules host list lives in hostRules.
+func cdpFlags(cdpPort int, extraBlock []string) []string {
+	return []string{
+		fmt.Sprintf("--remote-debugging-port=%d", cdpPort),
+		"--remote-debugging-address=127.0.0.1",
+		"--remote-allow-origins=*",
+		"--host-rules=" + hostRules(extraBlock),
+	}
 }
 
 // TriggerLaunch asks the running Lunar instance to start the default profile

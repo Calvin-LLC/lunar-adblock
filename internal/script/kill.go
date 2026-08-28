@@ -17,9 +17,6 @@ const Kill = `(function () {
   const hide = (el) => {
     if (!el || el.nodeType !== 1) return;
     try {
-      if (el.getAttribute && el.getAttribute(MARK) === "1") {
-        // still re-assert styles in case React overwrote them
-      }
       el.style.setProperty("display", "none", "important");
       el.style.setProperty("visibility", "hidden", "important");
       el.style.setProperty("pointer-events", "none", "important");
@@ -110,6 +107,14 @@ const Kill = `(function () {
     );
   };
 
+  const looksLikeMediaTile = (el) => {
+    if (el.querySelector("video, owadview, iframe")) return true;
+    return Array.from(el.querySelectorAll("img")).some((img) => {
+      const r = rect(img);
+      return r && r.width >= 120 && r.height >= 40;
+    });
+  };
+
   const nuke = () => {
     try {
       // 0) Overwolf monsdk "adview" document (Lunar 3.7+): the whole page is
@@ -124,7 +129,6 @@ const Kill = `(function () {
         if (n.parentElement) climb(n.parentElement, 4);
       });
 
-      // 2) Nested ad documents.
       document.querySelectorAll("iframe, embed, object, webview").forEach((n) => {
         const src = n.getAttribute("src") || n.src || "";
         if (srcLooksAdFrame(src) || looksLikePlacement(n)) {
@@ -132,7 +136,6 @@ const Kill = `(function () {
         }
       });
 
-      // 3) Standard React creatives: muted looping autoplay video.
       document.querySelectorAll("video").forEach((v) => {
         const auto = v.autoplay || v.hasAttribute("autoplay");
         const loop = v.loop || v.hasAttribute("loop");
@@ -148,7 +151,6 @@ const Kill = `(function () {
         }
       });
 
-      // 4) Image creatives (alt from i18n or remote campaign URL).
       document.querySelectorAll("img").forEach((img) => {
         const alt = img.getAttribute("alt") || "";
         const aria = img.getAttribute("aria-label") || "";
@@ -160,23 +162,10 @@ const Kill = `(function () {
         }
       });
 
-      // 5) Cursor-pointer media wrappers used by the ad component (Je/styled div).
       document.querySelectorAll("div,section,aside").forEach((el) => {
         if (el.getAttribute(MARK) === "1") return;
         if (!looksLikePlacement(el)) return;
-        const hasMedia = el.querySelector("video, owadview, iframe, img[src]");
-        if (!hasMedia) return;
-        // Only hide if it looks like a media tile, not a general panel with an icon.
-        const videos = el.querySelectorAll("video").length;
-        const ows = el.querySelectorAll("owadview").length;
-        const iframes = el.querySelectorAll("iframe").length;
-        const bigImgs = Array.from(el.querySelectorAll("img")).filter((img) => {
-          const r = rect(img);
-          return r && r.width >= 120 && r.height >= 40;
-        }).length;
-        if (videos || ows || iframes || bigImgs) {
-          hide(el);
-        }
+        if (looksLikeMediaTile(el)) hide(el);
       });
     } catch (e) {}
   };

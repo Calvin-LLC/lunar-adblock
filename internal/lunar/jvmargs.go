@@ -38,7 +38,7 @@ func ensureJVMArgsIn(path string) bool {
 	}
 	cur, _ := settings["jvmArgs"].(string)
 	if strings.Contains(cur, "preferIPv4Stack") {
-		return false // already set
+		return false
 	}
 	if cur != "" {
 		settings["jvmArgs"] = cur + " " + jvmArgsFlag

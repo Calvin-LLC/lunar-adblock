@@ -18,7 +18,7 @@ func ClearCachedAds(profileDir, exePath string) bool {
 	marker := filepath.Join(os.TempDir(),
 		fmt.Sprintf("lunar-adblock-cache-%d-%d.txt", st.ModTime().UnixNano(), st.Size()))
 	if _, err := os.Stat(marker); err == nil {
-		return false // already cleared for this Lunar build
+		return false
 	}
 	for _, dir := range cacheDirs(profileDir) {
 		_ = os.RemoveAll(dir)

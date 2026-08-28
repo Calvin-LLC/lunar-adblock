@@ -19,12 +19,10 @@ import (
 	"time"
 )
 
-// releaseURL is the GitHub API endpoint for the latest release.
 func releaseURL() string {
 	return "https://api.github.com/repos/Calvin-LLC/lunar-adblock/releases/latest"
 }
 
-// assetURL is where the release's Windows binary is downloaded from.
 func assetURL(tag, name string) string {
 	return "https://github.com/Calvin-LLC/lunar-adblock/releases/download/" + tag + "/" + name
 }
@@ -89,7 +87,6 @@ func Check(current string) (bool, error) {
 		return false, err
 	}
 
-	// Remember the original args so the relaunched process behaves the same.
 	argsFile := exePath + ".args"
 	if err := writeJSON(argsFile, os.Args[1:]); err != nil {
 		return false, err
@@ -173,7 +170,6 @@ func download(client *http.Client, url, path string) error {
 	return os.Rename(tmp, path)
 }
 
-// dirWritable probes whether files can be created in dir.
 func dirWritable(dir string) bool {
 	probe, err := os.CreateTemp(dir, "lunar-adblock-write-test-*")
 	if err != nil {

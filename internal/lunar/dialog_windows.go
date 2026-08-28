@@ -24,13 +24,10 @@ func PickExe() (string, error) {
 		}
 	}
 
-	// Escape single quotes for PowerShell single-quoted string.
 	esc := func(s string) string {
 		return strings.ReplaceAll(s, "'", "''")
 	}
 
-	// PowerShell script prints only the selected path on success (exit 0),
-	// or exits 1 if the user cancels.
 	ps := fmt.Sprintf(`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms | Out-Null

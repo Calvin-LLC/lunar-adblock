@@ -205,7 +205,6 @@ func TestWatch_armsInternallyOncePerTarget(t *testing.T) {
 		t.Fatalf("first target never armed; logs: %q", logs)
 	}
 
-	// Introduce a second target mid-watch; it must arm once while "a" stays quiet.
 	f.set(f.page("a"), f.page("b"))
 	if !waitForArms(2) {
 		mu.Lock()
@@ -213,7 +212,6 @@ func TestWatch_armsInternallyOncePerTarget(t *testing.T) {
 		t.Fatalf("second target never armed; logs: %q", logs)
 	}
 
-	// Several more polls must not re-arm either target.
 	time.Sleep(50 * time.Millisecond)
 	mu.Lock()
 	stillRunning = false

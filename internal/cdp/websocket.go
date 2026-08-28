@@ -29,6 +29,8 @@ func evaluateCurrent(wsURL, expression string) error {
 	return evaluate(wsURL, expression, false)
 }
 
+const evaluateMsgID = 4
+
 func evaluate(wsURL, expression string, sticky bool) error {
 	host, path, err := parseWSURL(wsURL)
 	if err != nil {
@@ -47,7 +49,6 @@ func evaluate(wsURL, expression string, sticky bool) error {
 		return err
 	}
 
-	// Best-effort enable; evaluate is the one we wait on (id=4).
 	_ = wsSendJSON(conn, 1, "Page.enable", nil)
 	if sticky {
 		if err := wsSendJSON(conn, 2, "Page.addScriptToEvaluateOnNewDocument", map[string]any{
@@ -57,14 +58,14 @@ func evaluate(wsURL, expression string, sticky bool) error {
 		}
 	}
 	_ = wsSendJSON(conn, 3, "Runtime.enable", nil)
-	if err := wsSendJSON(conn, 4, "Runtime.evaluate", map[string]any{
+	if err := wsSendJSON(conn, evaluateMsgID, "Runtime.evaluate", map[string]any{
 		"expression":    expression,
 		"returnByValue": true,
 	}); err != nil {
 		return err
 	}
 
-	return waitForResult(conn, reader, 4, 10*time.Second)
+	return waitForResult(conn, reader, evaluateMsgID, 10*time.Second)
 }
 
 func parseWSURL(wsURL string) (host, path string, err error) {

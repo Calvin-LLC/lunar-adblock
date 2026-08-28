@@ -42,7 +42,6 @@ func (t Target) ShouldInject() bool {
 	u := strings.ToLower(t.URL + " " + t.Title)
 	switch t.Type {
 	case "page", "webview":
-		// Skip blank/devtools chrome noise if any.
 		if strings.HasPrefix(u, "devtools://") || strings.HasPrefix(u, "chrome://") {
 			return false
 		}
