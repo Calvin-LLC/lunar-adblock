@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// TestClearCachedAds_clearsOncePerBuild checks that the cache is wiped on the
-// first run for a given exe and skipped on later runs (same marker).
 func TestClearCachedAds_clearsOncePerBuild(t *testing.T) {
 	profile := t.TempDir()
 	cache := filepath.Join(profile, "Cache")

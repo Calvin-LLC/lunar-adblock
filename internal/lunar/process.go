@@ -1,28 +1,29 @@
-// Package lunar locates and controls the Lunar Client process on Windows.
 package lunar
 
 import (
-	"encoding/csv"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
 
-// ProcessName is the Windows image name for tasklist/taskkill.
 const ProcessName = "Lunar Client.exe"
 
-// FindExe returns the path to Lunar Client.exe.
-//
-// Search order:
-//  1. %LOCALAPPDATA%\Programs\Lunar Client\
-//  2. %ProgramFiles%\Lunar Client\ and %ProgramFiles(x86)%\...
-//  3. shallow scan under %LOCALAPPDATA%\Programs (custom install folders)
 func FindExe() (string, error) {
+	for _, c := range exeCandidates() {
+		if fileExists(c) {
+			return c, nil
+		}
+	}
+	if p := findInPrograms(); p != "" {
+		return p, nil
+	}
+	return "", fmt.Errorf("%s not found. Install Lunar Client, or a file dialog will ask you to locate it", ProcessName)
+}
+
+func exeCandidates() []string {
 	var candidates []string
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
 		candidates = append(candidates,
@@ -30,47 +31,41 @@ func FindExe() (string, error) {
 			filepath.Join(local, "Lunar Client", ProcessName),
 		)
 	}
-
-	// Prefer env-based Program Files so non-C: system drives still work.
 	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
 		if base := os.Getenv(env); base != "" {
 			candidates = append(candidates, filepath.Join(base, "Lunar Client", ProcessName))
 		}
 	}
-
-	for _, c := range candidates {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() {
-			return c, nil
-		}
-	}
-
-	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		programs := filepath.Join(local, "Programs")
-		if entries, err := os.ReadDir(programs); err == nil {
-			for _, e := range entries {
-				if !e.IsDir() {
-					continue
-				}
-				p := filepath.Join(programs, e.Name(), ProcessName)
-				if st, err := os.Stat(p); err == nil && !st.IsDir() {
-					return p, nil
-				}
-			}
-		}
-	}
-
-	return "", fmt.Errorf("%s not found. Install Lunar Client, or a file dialog will ask you to locate it", ProcessName)
+	return candidates
 }
 
-// StopAll force-kills the Electron process tree by image name.
-// An already-running instance without debugging would leave nothing to attach to.
+func findInPrograms() string {
+	local := os.Getenv("LOCALAPPDATA")
+	if local == "" {
+		return ""
+	}
+	programs := filepath.Join(local, "Programs")
+	entries, err := os.ReadDir(programs)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		p := filepath.Join(programs, e.Name(), ProcessName)
+		if fileExists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
 func StopAll() error {
 	if !Running() {
 		return nil
 	}
 
-	// /T kills child processes; /F forces. The wrapper owns the relaunch, so
-	// starting before the old tree is gone can attach to the wrong CDP server.
 	if err := exec.Command("taskkill", "/F", "/T", "/IM", ProcessName).Run(); err != nil && Running() {
 		return fmt.Errorf("stop running %s: %w", ProcessName, err)
 	}
@@ -85,47 +80,19 @@ func StopAll() error {
 	return nil
 }
 
-// Running reports whether any Lunar Client.exe is in the process list.
 func Running() bool {
-	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+ProcessName, "/FO", "CSV", "/NH").Output()
-	if err != nil {
-		return false
-	}
-
-	reader := csv.NewReader(strings.NewReader(string(out)))
-	for {
-		record, err := reader.Read()
-		if err == io.EOF {
-			return false
-		}
-		if err != nil || len(record) < 2 {
-			continue
-		}
-		if !strings.EqualFold(strings.TrimSpace(record[0]), ProcessName) {
-			continue
-		}
-		// A CSV record with a valid PID is a real process row. This avoids
-		// matching localized tasklist status text or a similarly named image.
-		if _, err := strconv.ParseUint(strings.TrimSpace(record[1]), 10, 32); err == nil {
-			return true
-		}
-	}
+	return running()
 }
 
-// Start launches Lunar with Chromium remote-debugging enabled on port.
-// Extra args are passed through before the wrapper-owned CDP flags.
-// Working directory is set to the exe directory so relative resource loads work
-// for non-standard installs.
-func Start(exe string, cdpPort int, extraArgs []string, extraBlock []string) (*exec.Cmd, error) {
-	if cdpPort < 1 || cdpPort > 65535 {
-		return nil, fmt.Errorf("CDP port must be between 1 and 65535 (got %d)", cdpPort)
+func Start(exe string, inspectPort int, extraArgs []string) (*exec.Cmd, error) {
+	if inspectPort < 1 || inspectPort > 65535 {
+		return nil, fmt.Errorf("inspect port must be between 1 and 65535 (got %d)", inspectPort)
 	}
 
-	args := append(extraArgs, cdpFlags(cdpPort, extraBlock)...)
-
-	if udd := ProfileDir(); udd != "" {
-		args = append(args, "--user-data-dir="+udd)
-	}
+	flag := fmt.Sprintf("--inspect-brk=127.0.0.1:%d", inspectPort)
+	args := make([]string, 0, len(extraArgs)+1)
+	args = append(args, extraArgs...)
+	args = append(args, flag)
 
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
@@ -137,40 +104,14 @@ func Start(exe string, cdpPort int, extraArgs []string, extraBlock []string) (*e
 	return cmd, nil
 }
 
-// cdPFlags appends the wrapper-owned CDP and ad-blocking flags after any
-// passthrough args. Chromium keeps the last flag of a kind, so ordering here
-// is what stops a passthrough --remote-debugging-port from overriding ours.
-//
-// The Chromium 136+ --user-data-dir note lives in profiledir.go; the
-// --host-rules host list lives in hostRules.
-func cdpFlags(cdpPort int, extraBlock []string) []string {
-	return []string{
-		fmt.Sprintf("--remote-debugging-port=%d", cdpPort),
-		"--remote-debugging-address=127.0.0.1",
-		"--remote-allow-origins=*",
-		"--host-rules=" + hostRules(extraBlock),
-	}
-}
-
-// TriggerLaunch asks the running Lunar instance to start the default profile
-// by handing it a lunarclient://launch deeplink via a throwaway second
-// instance. Electron's single-instance lock forwards the URL to the running
-// app, which handles it without needing CDP access to the launcher window.
 func TriggerLaunch(exe string) error {
 	return exec.Command(exe, launchArgs()...).Start()
 }
 
-// launchArgs is the deeplink invocation pinned by TestLaunchArgs.
 func launchArgs() []string {
 	return []string{"lunarclient://launch"}
 }
 
-// AutoLaunch is the single auto-launch interface: it fires the
-// lunarclient://launch deeplink until the game's JVM appears, then watches
-// the JVM and re-fires if the launcher comes back without a game (crash
-// relaunch). Never fire the deeplink after the launcher has exited: a
-// throwaway second instance with no parent would start Lunar without CDP
-// or the network block.
 func AutoLaunch(exe string, logf func(string, ...any)) {
 	const attempts = 4
 	launchUntilGame(exe, attempts)
@@ -180,18 +121,7 @@ func AutoLaunch(exe string, logf func(string, ...any)) {
 	}
 
 	for Running() {
-		if !GameRunning() {
-			if started && logf != nil {
-				logf("Auto-launch: relaunching after crash")
-			}
-			launchUntilGame(exe, attempts)
-			if !started && GameRunning() {
-				started = true
-				if logf != nil {
-					logf("Auto-launch: game started")
-				}
-			}
-		}
+		started = relaunchIfDown(exe, attempts, started, logf)
 		if !Running() {
 			return
 		}
@@ -199,9 +129,23 @@ func AutoLaunch(exe string, logf func(string, ...any)) {
 	}
 }
 
-// launchUntilGame fires the deeplink until the JVM appears, the launcher
-// exits, or attempts is exhausted. Lunar drops early URLs while its
-// deeplink module is still loading, so a miss is retried.
+func relaunchIfDown(exe string, attempts int, started bool, logf func(string, ...any)) bool {
+	if GameRunning() {
+		return started
+	}
+	if started && logf != nil {
+		logf("Auto-launch: relaunching after crash")
+	}
+	launchUntilGame(exe, attempts)
+	if !started && GameRunning() {
+		if logf != nil {
+			logf("Auto-launch: game started")
+		}
+		return true
+	}
+	return started
+}
+
 func launchUntilGame(exe string, attempts int) {
 	for i := 0; i < attempts && Running() && !GameRunning(); i++ {
 		if err := TriggerLaunch(exe); err != nil {
@@ -214,44 +158,25 @@ func launchUntilGame(exe string, attempts int) {
 	}
 }
 
-// GameRunning reports whether the Minecraft JVM is up. The game is the only
-// java.exe/javaw.exe process Lunar spawns on the wrapper's watch, so its
-// presence means the launch succeeded.
 func GameRunning() bool {
-	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq java.exe", "/FO", "CSV", "/NH").Output()
-	if err != nil {
-		return false
-	}
-	if strings.Contains(string(out), "java.exe") {
-		return true
-	}
-	out, err = exec.Command("tasklist", "/FI", "IMAGENAME eq javaw.exe", "/FO", "CSV", "/NH").Output()
-	return err == nil && strings.Contains(string(out), "javaw.exe")
+	return gameRunning()
 }
 
-// hostRules returns the Chromium --host-rules value used to block ad
-// delivery: the Overwolf ad SDK + adview page (overwolf.com), Google AdSense
-// (googlesyndication.com) and DFP/creative hosts (doubleclick.net,
-// googleadservices.com). extra holds domains from the remote blocklist.
-func hostRules(extra []string) string {
-	// Lunar serves its house ads / CRN creatives (banner + tiles + promo
-	// videos) from its own ad CDN: assets.lunarclientprod.com and
-	// launcherassets.lunarclientprod.com. api.lunarclientprod.com (game info,
-	// launch config) and everything on *.lunarclientcdn.com stay open.
-	rules := []string{
-		"MAP *.overwolf.com 0.0.0.0",
-		"MAP *.googlesyndication.com 0.0.0.0",
-		"MAP *.doubleclick.net 0.0.0.0",
-		"MAP *.googleadservices.com 0.0.0.0",
-		"MAP assets.lunarclientprod.com 0.0.0.0",
-		"MAP launcherassets.lunarclientprod.com 0.0.0.0",
+func BlockedHosts(extra []string) []string {
+	hosts := []string{
+		"*.overwolf.com",
+		"*.googlesyndication.com",
+		"*.doubleclick.net",
+		"*.googleadservices.com",
+		"assets.lunarclientprod.com",
+		"launcherassets.lunarclientprod.com",
 	}
 	for _, d := range extra {
 		d = strings.TrimSpace(d)
 		if d == "" || strings.ContainsAny(d, " \t,") {
 			continue
 		}
-		rules = append(rules, "MAP "+d+" 0.0.0.0")
+		hosts = append(hosts, d)
 	}
-	return strings.Join(rules, ", ")
+	return hosts
 }

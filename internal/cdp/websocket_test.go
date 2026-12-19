@@ -1,66 +1,68 @@
 package cdp
 
 import (
-	"bytes"
-	"encoding/binary"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
-func TestParseWSURL(t *testing.T) {
-	host, path, err := parseWSURL("ws://127.0.0.1:9222/devtools/page/one?x=1")
+func acceptCDPWS(w http.ResponseWriter, r *http.Request, onReq func(context.Context, *websocket.Conn, wsRequest) bool) {
+	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
-		t.Fatal(err)
+		return
 	}
-	if host != "127.0.0.1:9222" || path != "/devtools/page/one?x=1" {
-		t.Fatalf("got host=%q path=%q", host, path)
-	}
+	defer conn.CloseNow()
 
-	for _, value := range []string{"", "http://127.0.0.1/ws", "ws://127.0.0.1"} {
-		if _, _, err := parseWSURL(value); err == nil {
-			t.Fatalf("parseWSURL(%q) succeeded", value)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		var req wsRequest
+		if err := wsjson.Read(ctx, conn, &req); err != nil {
+			return
+		}
+		if req.ID == 0 {
+			continue
+		}
+		if !onReq(ctx, conn, req) {
+			return
 		}
 	}
 }
 
-func TestReadServerFrame_handlesPartialAndExtendedFrames(t *testing.T) {
-	for _, payload := range [][]byte{bytes.Repeat([]byte("a"), 125), bytes.Repeat([]byte("b"), 126), bytes.Repeat([]byte("c"), 65536)} {
-		frame := serverFrame(payload)
-		for split := 0; split < len(frame); split++ {
-			if _, consumed, err := readServerFrame(frame[:split]); err != nil || consumed != 0 {
-				t.Fatalf("partial frame split %d: payload=%d consumed=%d err=%v", split, len(payload), consumed, err)
+func TestInspectAndResume_surfacesExceptionDetails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		acceptCDPWS(w, r, func(ctx context.Context, conn *websocket.Conn, req wsRequest) bool {
+			switch req.Method {
+			case "Debugger.enable":
+				return wsjson.Write(ctx, conn, map[string]any{"id": req.ID, "result": map[string]any{}}) == nil
+			case "Runtime.runIfWaitingForDebugger":
+				_ = wsjson.Write(ctx, conn, map[string]any{"id": req.ID, "result": map[string]any{}})
+				paused := map[string]any{"method": "Debugger.paused", "params": map[string]any{}}
+				return wsjson.Write(ctx, conn, paused) == nil
+			case "Runtime.evaluate":
+				_ = wsjson.Write(ctx, conn, map[string]any{
+					"id": req.ID,
+					"result": map[string]any{
+						"exceptionDetails": map[string]any{"text": "boom"},
+					},
+				})
+				return false
+			default:
+				return true
 			}
-		}
-		got, consumed, err := readServerFrame(frame)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, payload) || consumed != len(frame) {
-			t.Fatalf("decoded frame payload=%d consumed=%d want=%d", len(got), consumed, len(frame))
-		}
-	}
-}
+		})
+	}))
+	t.Cleanup(srv.Close)
 
-func TestReadServerFrame_rejectsUnsupportedFrames(t *testing.T) {
-	for _, firstByte := range []byte{0x01, 0x89, 0x88} {
-		if _, _, err := readServerFrame([]byte{firstByte, 0}); err == nil {
-			t.Fatalf("opcode/frame 0x%x was accepted", firstByte)
-		}
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/node"
+	err := InspectAndResume(wsURL, "throw 1")
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("InspectAndResume error = %v, want boom", err)
 	}
-}
-
-func serverFrame(payload []byte) []byte {
-	var header []byte
-	switch {
-	case len(payload) < 126:
-		header = []byte{0x81, byte(len(payload))}
-	case len(payload) < 65536:
-		header = []byte{0x81, 126, 0, 0}
-		binary.BigEndian.PutUint16(header[2:], uint16(len(payload)))
-	default:
-		header = make([]byte, 10)
-		header[0] = 0x81
-		header[1] = 127
-		binary.BigEndian.PutUint64(header[2:], uint64(len(payload)))
-	}
-	return append(header, payload...)
 }

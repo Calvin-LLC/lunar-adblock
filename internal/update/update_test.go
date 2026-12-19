@@ -16,7 +16,7 @@ func TestNewerThan(t *testing.T) {
 		{"v1.0.0", "v1.0.1", false},
 		{"v1.0", "v1.0.0", false},
 		{"v1.1", "v1.0.9", true},
-		{"1.0.0", "v1.0.0", false}, // equal after v-prefix normalization
+		{"1.0.0", "v1.0.0", false},
 		{"garbage", "v1.0.0", false},
 		{"v1.0.0", "garbage", false},
 	}
@@ -28,7 +28,8 @@ func TestNewerThan(t *testing.T) {
 }
 
 func TestParseBlocklist(t *testing.T) {
-	in := "# comment\n\n  \nads.example.com\n*.cdn.ads.example.net\nads.example.com\ntoolong.example.com\nMAP evil.com 0.0.0.0\nfoo.com, MAP bar.com\n"
+	in := "# comment\n\n  \nads.example.com\n*.cdn.ads.example.net\nads.example.com\n" +
+		"toolong.example.com\nMAP evil.com 0.0.0.0\nfoo.com, MAP bar.com\n"
 	got := parseBlocklist(in)
 	want := []string{"ads.example.com", "*.cdn.ads.example.net", "toolong.example.com"}
 	if len(got) != len(want) {

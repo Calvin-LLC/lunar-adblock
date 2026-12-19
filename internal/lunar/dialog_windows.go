@@ -8,11 +8,6 @@ import (
 	"strings"
 )
 
-// PickExe opens a native Windows "Open File" dialog so the user can point
-// at Lunar Client.exe when auto-detect fails.
-//
-// Uses WinForms via PowerShell (-STA). That ships with Windows and needs no
-// extra Go/C dependencies; the dialog is a real OS file picker, not a console prompt.
 func PickExe() (string, error) {
 	initial := ""
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
@@ -48,7 +43,7 @@ if ($r -ne [System.Windows.Forms.DialogResult]::OK) { exit 1 }
 		"powershell.exe",
 		"-NoProfile",
 		"-NonInteractive",
-		"-STA", // WinForms requires a single-threaded apartment
+		"-STA",
 		"-ExecutionPolicy", "Bypass",
 		"-Command", ps,
 	)

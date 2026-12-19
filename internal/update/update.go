@@ -1,9 +1,3 @@
-// Package update keeps the wrapper current: it checks GitHub Releases for a
-// newer binary and swaps itself in, and it fetches the remote ad-domain
-// blocklist so new ad networks are blocked without rebuilding.
-//
-// Everything is fail-soft: any error (offline, rate limit, private repo,
-// corrupt download) means "run with what we have".
 package update
 
 import (
@@ -14,18 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
-
-func releaseURL() string {
-	return "https://api.github.com/repos/Calvin-LLC/lunar-adblock/releases/latest"
-}
-
-func assetURL(tag, name string) string {
-	return "https://github.com/Calvin-LLC/lunar-adblock/releases/download/" + tag + "/" + name
-}
 
 type release struct {
 	TagName string `json:"tag_name"`
@@ -35,9 +22,14 @@ type release struct {
 	} `json:"assets"`
 }
 
-// Check updates the running binary to the latest GitHub release when one is
-// newer. It returns true when the current process should exit (the swap
-// helper will relaunch it). A "dev" build never updates itself.
+func releaseURL() string {
+	return "https://api.github.com/repos/Calvin-LLC/lunar-adblock/releases/latest"
+}
+
+func assetURL(tag, name string) string {
+	return "https://github.com/Calvin-LLC/lunar-adblock/releases/download/" + tag + "/" + name
+}
+
 func Check(current string) (bool, error) {
 	if current == "" || current == "dev" {
 		return false, nil
@@ -45,7 +37,7 @@ func Check(current string) (bool, error) {
 
 	exePath, err := os.Executable()
 	if err != nil || !strings.EqualFold(filepath.Base(exePath), "lunar-adblock.exe") {
-		return false, nil // dev runs (go run) use a temp path; never swap those
+		return false, nil
 	}
 	if !dirWritable(filepath.Dir(exePath)) {
 		fmt.Println("update: exe folder is read-only; keeping current version")
@@ -98,40 +90,22 @@ func Check(current string) (bool, error) {
 	return true, nil
 }
 
-// newerThan reports whether tag "a" is a higher semver than "b" ("v" prefix
-// optional, missing parts are 0). Unparseable versions compare as equal.
 func newerThan(a, b string) bool {
-	ma, oka := parseVer(a)
-	mb, okb := parseVer(b)
-	if !oka || !okb {
+	va, vb := normalizeSemver(a), normalizeSemver(b)
+	if !semver.IsValid(va) || !semver.IsValid(vb) {
 		return false
 	}
-	for i := 0; i < 3; i++ {
-		if ma[i] != mb[i] {
-			return ma[i] > mb[i]
-		}
-	}
-	return false
+	return semver.Compare(va, vb) > 0
 }
 
-func parseVer(s string) ([3]int, bool) {
-	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
-	parts := strings.Split(s, ".")
-	if len(parts) > 3 {
-		return [3]int{}, false
+func normalizeSemver(s string) string {
+	s = strings.TrimSpace(s)
+	if s != "" && !strings.HasPrefix(s, "v") {
+		return "v" + s
 	}
-	var v [3]int
-	for i, p := range parts {
-		n, err := strconv.Atoi(strings.TrimSpace(p))
-		if err != nil || n < 0 {
-			return [3]int{}, false
-		}
-		v[i] = n
-	}
-	return v, true
+	return s
 }
 
-// download streams url to path, verifying it looks like a Windows binary.
 func download(client *http.Client, url, path string) error {
 	resp, err := client.Get(url)
 	if err != nil {
@@ -188,10 +162,6 @@ func writeJSON(path string, v any) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-// spawnSwapper detaches a PowerShell process that waits for us to exit, then
-// swaps the new binary into place and relaunches with the original args.
-// PowerShell (not the new exe) does the file moves because Windows locks a
-// running executable against rename.
 func spawnSwapper(pid int, exePath, argsFile string) error {
 	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
 	script := fmt.Sprintf(`

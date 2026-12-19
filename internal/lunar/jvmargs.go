@@ -7,17 +7,8 @@ import (
 	"strings"
 )
 
-// jvmArgsFlag is forced onto the game JVM command line. On machines with a
-// broken IPv6 stack, every java outbound connect fails with EACCES and the
-// game bootstrap crashes fetching the version manifest; preferIPv4Stack
-// routes around it and is a no-op where IPv6 works. The JAVA_TOOL_OPTIONS
-// env route is dead because Lunar's game spawn overwrites it with
-// -XX:+DisableAttachMechanism (anti-attach tamper protection).
 const jvmArgsFlag = "-Djava.net.preferIPv4Stack=true"
 
-// EnsureJVMArgs writes jvmArgsFlag into Lunar's global JVM arguments setting
-// (settings.jvmArgs in the launcher settings file), so it lands on the game
-// JVM's command line. Idempotent; returns true when it wrote.
 func EnsureJVMArgs() bool {
 	return ensureJVMArgsIn(filepath.Join(os.Getenv("USERPROFILE"), ".lunarclient", "settings", "launcher.json"))
 }

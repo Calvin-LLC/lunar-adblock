@@ -8,12 +8,8 @@ import (
 	"testing"
 )
 
-func TestListTargets_rejectsHTTPError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "not ready", http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(server.Close)
-
+func serverHostPort(t *testing.T, server *httptest.Server) (string, int) {
+	t.Helper()
 	host, port, err := net.SplitHostPort(server.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -22,8 +18,17 @@ func TestListTargets_rejectsHTTPError(t *testing.T) {
 	if _, err := fmt.Sscanf(port, "%d", &portNumber); err != nil {
 		t.Fatal(err)
 	}
+	return host, portNumber
+}
 
-	if _, err := NewClient(host, portNumber).ListTargets(); err == nil {
+func TestListTargets_rejectsHTTPError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "not ready", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+
+	host, port := serverHostPort(t, server)
+	if _, err := NewClient(host, port).ListTargets(); err == nil {
 		t.Fatal("ListTargets() accepted an HTTP error response")
 	}
 }
@@ -31,20 +36,15 @@ func TestListTargets_rejectsHTTPError(t *testing.T) {
 func TestListTargets_decodesTargets(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"id":"one","type":"page","url":"file:///main.html","webSocketDebuggerUrl":"ws://127.0.0.1/devtools/page/one"}]`))
+		_, _ = w.Write([]byte(
+			`[{"id":"one","type":"page","url":"file:///main.html",` +
+				`"webSocketDebuggerUrl":"ws://127.0.0.1/devtools/page/one"}]`,
+		))
 	}))
 	t.Cleanup(server.Close)
 
-	host, port, err := net.SplitHostPort(server.Listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var portNumber int
-	if _, err := fmt.Sscanf(port, "%d", &portNumber); err != nil {
-		t.Fatal(err)
-	}
-
-	targets, err := NewClient(host, portNumber).ListTargets()
+	host, port := serverHostPort(t, server)
+	targets, err := NewClient(host, port).ListTargets()
 	if err != nil {
 		t.Fatal(err)
 	}

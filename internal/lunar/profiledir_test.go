@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// TestProfileEvidence_usedOutscoresFresh checks that the evidence heuristic
-// ranks a real Lunar profile (many leveldb files) above a fresh Chromium
-// profile (tiny Preferences, empty leveldb).
 func TestProfileEvidence_usedOutscoresFresh(t *testing.T) {
 	fresh := t.TempDir()
 	if err := os.WriteFile(filepath.Join(fresh, "Preferences"), []byte("{}"), 0o644); err != nil {

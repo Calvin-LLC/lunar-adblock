@@ -6,14 +6,10 @@ import (
 	"strings"
 )
 
-// cacheFile is a short-lived reminder of a user-picked install path.
-// Lives under the system temp dir so disk cleanup tools can remove it.
-// Never written under %APPDATA% or install folders.
 func cacheFile() string {
 	return filepath.Join(os.TempDir(), "lunar-adblock-lunar-exe-path.txt")
 }
 
-// LoadCachedExe returns a previously saved path if the file still exists.
 func LoadCachedExe() string {
 	b, err := os.ReadFile(cacheFile())
 	if err != nil {
@@ -29,7 +25,6 @@ func LoadCachedExe() string {
 	return ""
 }
 
-// SaveCachedExe persists a working Lunar exe path for the next run (temp only).
 func SaveCachedExe(path string) {
 	path = strings.TrimSpace(path)
 	if path == "" {

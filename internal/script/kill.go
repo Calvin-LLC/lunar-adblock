@@ -1,74 +1,51 @@
-// Package script holds the page-side payload injected over CDP.
 package script
 
-// Kill strips launcher ads in any Lunar window (home, mission-control, satellite).
-//
-// Design goals for multi-machine use:
-//   - No host paths, usernames, ports, or locales.
-//   - Prefer structural signals (owadview, autoplay+loop video, ad iframes)
-//     over exact pixel sizes (DPI / layout can shift boxes).
-//   - Every CDP re-evaluate re-runs nuke() so late Overwolf fills still die.
-//
-// Windows covered: main.html, mission-control.html, satellite.html, and
-// Overwolf adview/CMP pages that appear as separate CDP targets.
 const Kill = `(function () {
   const MARK = "data-lunar-adblock";
+  const STYLE_ID = "lunar-adblock-style";
+  const NOT_MARKED = ':not([' + MARK + '="1"])';
+  const MEDIA_SEL =
+    "iframe" + NOT_MARKED +
+    ",embed" + NOT_MARKED +
+    ",object" + NOT_MARKED +
+    ",webview" + NOT_MARKED;
+  const VIDEO_SEL = "video" + NOT_MARKED;
+  const IMG_SEL = "img" + NOT_MARKED;
 
-  const hide = (el) => {
-    if (!el || el.nodeType !== 1) return;
+  const ensureStyle = () => {
     try {
-      el.style.setProperty("display", "none", "important");
-      el.style.setProperty("visibility", "hidden", "important");
-      el.style.setProperty("pointer-events", "none", "important");
-      el.style.setProperty("opacity", "0", "important");
-      el.style.setProperty("max-height", "0px", "important");
-      el.style.setProperty("max-width", "0px", "important");
-      el.style.setProperty("overflow", "hidden", "important");
-      el.setAttribute(MARK, "1");
+      if (document.getElementById && document.getElementById(STYLE_ID)) return;
+      const parent = document.head || document.documentElement;
+      if (!parent || !document.createElement) return;
+      const st = document.createElement("style");
+      st.id = STYLE_ID;
+      st.textContent =
+        "owadview,[" + MARK + '="1"]{' +
+        "display:none!important;visibility:hidden!important;" +
+        "pointer-events:none!important;opacity:0!important;" +
+        "max-height:0!important;max-width:0!important;overflow:hidden!important}";
+      parent.appendChild(st);
     } catch (e) {}
   };
 
-  const rect = (el) => {
+  const isMarked = (el) => !el || el.nodeType !== 1 || el.getAttribute(MARK) === "1";
+
+  const hide = (el) => {
+    if (isMarked(el)) return;
     try {
-      return el.getBoundingClientRect();
-    } catch (e) {
-      return null;
-    }
+      el.setAttribute(MARK, "1");
+      if (el.style && el.style.setProperty) {
+        el.style.setProperty("display", "none", "important");
+      }
+    } catch (e) {}
   };
 
-  // Loose placement heuristics (OR of dimensions, not AND of exact sizes).
-  // Mission Control top ~400x60, main ~400x600; home ~400x300; satellite ~160x600.
-  const looksLikePlacement = (el) => {
-    const r = rect(el);
-    if (!r) return false;
-    const w = r.width, h = r.height;
-    if (w < 100 || h < 40) return false;
-    if (w > 900 || h > 900) return false; // avoid nuking whole window chrome
-    const near = (a, b, t) => Math.abs(a - b) <= t;
-    const banner = h >= 40 && h <= 90 && w >= 200;          // MC top strip
-    const tile = w >= 250 && w <= 450 && h >= 200 && h <= 700; // home / MC main
-    const skyscraper = w >= 120 && w <= 200 && h >= 400;    // satellite
-    const explore = near(w, 300, 40) && near(h, 300, 40);
-    return banner || tile || skyscraper || explore;
-  };
-
-  const climb = (el, depth) => {
-    let p = el;
-    for (let i = 0; i < depth && p; i++) {
-      if (looksLikePlacement(p)) hide(p);
-      p = p.parentElement;
-    }
-    hide(el);
-  };
-
-  // Locale-agnostic: Lunar uses i18n key promotion.advertisement; English is
-  // "Advertisement" but other languages differ, so also match role/structure.
   const adishText = (s) => {
-    s = (s || "").toLowerCase();
     if (!s) return false;
+    s = s.toLowerCase();
     return (
       s.includes("advert") ||
-      s.includes("annonc") || // fr/de stems
+      s.includes("annonc") ||
       s.includes("werbung") ||
       s.includes("publicid") ||
       s.includes("reklam") ||
@@ -80,8 +57,9 @@ const Kill = `(function () {
   };
 
   const srcLooksRemoteCreative = (src) => {
-    src = (src || "").toLowerCase();
-    if (!src || src.startsWith("data:")) return false;
+    if (!src) return false;
+    src = src.toLowerCase();
+    if (src.startsWith("data:")) return false;
     return (
       src.startsWith("http://") ||
       src.startsWith("https://") ||
@@ -93,7 +71,8 @@ const Kill = `(function () {
   };
 
   const srcLooksAdFrame = (src) => {
-    src = (src || "").toLowerCase();
+    if (!src) return false;
+    src = src.toLowerCase();
     return (
       src.includes("overwolf") ||
       src.includes("owad") ||
@@ -107,66 +86,135 @@ const Kill = `(function () {
     );
   };
 
-  const looksLikeMediaTile = (el) => {
-    if (el.querySelector("video, owadview, iframe")) return true;
-    return Array.from(el.querySelectorAll("img")).some((img) => {
-      const r = rect(img);
-      return r && r.width >= 120 && r.height >= 40;
-    });
+  const isContainerTag = (el) => {
+    const t = el && el.tagName;
+    return t === "DIV" || t === "SECTION" || t === "ASIDE";
   };
 
   const nuke = () => {
     try {
-      // 0) Overwolf monsdk "adview" document (Lunar 3.7+): the whole page is
-      // an ad slot, so kill the container before any creative can load.
+      ensureStyle();
+
+      const rects = new Map();
+      const getRect = (el) => {
+        if (!el || el.nodeType !== 1) return null;
+        if (rects.has(el)) return rects.get(el);
+        let r = null;
+        try {
+          r = el.getBoundingClientRect();
+        } catch (e) {}
+        rects.set(el, r);
+        return r;
+      };
+
+      const looksLikePlacement = (el) => {
+        const r = getRect(el);
+        if (!r) return false;
+        const w = r.width, h = r.height;
+        if (w < 100 || h < 40 || w > 900 || h > 900) return false;
+        const banner = h >= 40 && h <= 90 && w >= 200;
+        const tile = w >= 250 && w <= 450 && h >= 200 && h <= 700;
+        const skyscraper = w >= 120 && w <= 200 && h >= 400;
+        const explore = Math.abs(w - 300) <= 40 && Math.abs(h - 300) <= 40;
+        return banner || tile || skyscraper || explore;
+      };
+
+      const toHide = new Set();
+      const toRemove = [];
+      const videosToKill = [];
+      const checkedContainers = new Set();
+
+      const markClimb = (el, depth) => {
+        let p = el;
+        for (let i = 0; i < depth && p; i++) {
+          if (!isMarked(p) && looksLikePlacement(p)) toHide.add(p);
+          p = p.parentElement;
+        }
+        if (!isMarked(el)) toHide.add(el);
+      };
+
+      const markMediaAncestors = (el) => {
+        let p = el.parentElement;
+        while (p && p.nodeType === 1) {
+          if (checkedContainers.has(p)) break;
+          checkedContainers.add(p);
+          if (isContainerTag(p) && !isMarked(p) && looksLikePlacement(p)) {
+            toHide.add(p);
+          }
+          p = p.parentElement;
+        }
+      };
+
       const adContainer = document.getElementById && document.getElementById("adContainer");
-      if (adContainer) hide(adContainer);
+      if (adContainer && !isMarked(adContainer)) toHide.add(adContainer);
 
-      // 1) Overwolf high-impact / performance hosts (all placements).
-      document.querySelectorAll("owadview").forEach((n) => {
-        hide(n);
-        try { n.remove(); } catch (e) {}
-        if (n.parentElement) climb(n.parentElement, 4);
-      });
+      const ows = document.querySelectorAll("owadview");
+      for (let i = 0; i < ows.length; i++) {
+        const n = ows[i];
+        toHide.add(n);
+        toRemove.push(n);
+        if (n.parentElement) markClimb(n.parentElement, 4);
+        markMediaAncestors(n);
+      }
 
-      document.querySelectorAll("iframe, embed, object, webview").forEach((n) => {
+      const frames = document.querySelectorAll(MEDIA_SEL);
+      for (let i = 0; i < frames.length; i++) {
+        const n = frames[i];
         const src = n.getAttribute("src") || n.src || "";
         if (srcLooksAdFrame(src) || looksLikePlacement(n)) {
-          climb(n, 6);
+          markClimb(n, 6);
         }
-      });
+        if (n.tagName === "IFRAME") markMediaAncestors(n);
+      }
 
-      document.querySelectorAll("video").forEach((v) => {
+      const videos = document.querySelectorAll(VIDEO_SEL);
+      for (let i = 0; i < videos.length; i++) {
+        const v = videos[i];
         const auto = v.autoplay || v.hasAttribute("autoplay");
         const loop = v.loop || v.hasAttribute("loop");
         const muted = v.muted || v.hasAttribute("muted");
         if ((auto && loop) || (auto && muted) || looksLikePlacement(v)) {
-          try {
-            v.pause();
-            v.removeAttribute("src");
-            v.querySelectorAll("source").forEach((s) => s.removeAttribute("src"));
-            if (v.load) v.load();
-          } catch (e) {}
-          climb(v, 6);
+          videosToKill.push(v);
+          markClimb(v, 6);
         }
-      });
+        markMediaAncestors(v);
+      }
 
-      document.querySelectorAll("img").forEach((img) => {
+      const imgs = document.querySelectorAll(IMG_SEL);
+      for (let i = 0; i < imgs.length; i++) {
+        const img = imgs[i];
         const alt = img.getAttribute("alt") || "";
         const aria = img.getAttribute("aria-label") || "";
         const src = img.getAttribute("src") || img.src || "";
         const labeled = adishText(alt) || adishText(aria);
         const remote = srcLooksRemoteCreative(src);
-        if (labeled || (remote && looksLikePlacement(img)) || (remote && looksLikePlacement(img.parentElement))) {
-          climb(img, 6);
+        if (labeled || (remote && (looksLikePlacement(img) || looksLikePlacement(img.parentElement)))) {
+          markClimb(img, 6);
         }
-      });
+        const r = getRect(img);
+        if (r && r.width >= 120 && r.height >= 40) {
+          markMediaAncestors(img);
+        }
+      }
 
-      document.querySelectorAll("div,section,aside").forEach((el) => {
-        if (el.getAttribute(MARK) === "1") return;
-        if (!looksLikePlacement(el)) return;
-        if (looksLikeMediaTile(el)) hide(el);
-      });
+      for (let i = 0; i < videosToKill.length; i++) {
+        const v = videosToKill[i];
+        try {
+          v.pause();
+          v.removeAttribute("src");
+          const sources = v.querySelectorAll("source");
+          for (let j = 0; j < sources.length; j++) sources[j].removeAttribute("src");
+          if (v.load) v.load();
+        } catch (e) {}
+      }
+
+      toHide.forEach(hide);
+
+      for (let i = 0; i < toRemove.length; i++) {
+        try {
+          toRemove[i].remove();
+        } catch (e) {}
+      }
     } catch (e) {}
   };
 
@@ -181,30 +229,74 @@ const Kill = `(function () {
   try {
     const ce = Document.prototype.createElement;
     Document.prototype.createElement = function (tag, opts) {
-      if (String(tag).toLowerCase() === "owadview") tag = "div";
+      if (typeof tag === "string" && tag.length === 8 && tag.toLowerCase() === "owadview") tag = "div";
       return ce.call(this, tag, opts);
     };
   } catch (e) {}
 
-  // Custom elements upgraded late (Overwolf).
   try {
     const co = Document.prototype.createElementNS;
     if (co) {
       Document.prototype.createElementNS = function (ns, tag, opts) {
-        if (String(tag).toLowerCase() === "owadview") tag = "div";
+        if (typeof tag === "string" && tag.length === 8 && tag.toLowerCase() === "owadview") tag = "div";
         return co.call(this, ns, tag, opts);
       };
     }
   } catch (e) {}
 
-  setInterval(nuke, 250);
+  let timer = 0;
+  const schedule = (delay) => {
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = 0;
+      if (!document.hidden) nuke();
+    }, delay);
+  };
+
+  setInterval(() => {
+    if (!document.hidden) schedule(0);
+  }, 3000);
+
   try {
-    new MutationObserver(nuke).observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["src", "style", "class", "cid", "adstyle", "srcdoc"],
-    });
+    if (document.addEventListener) {
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) schedule(0);
+      }, { passive: true });
+    }
+  } catch (e) {}
+
+  try {
+    const root = document.documentElement;
+    if (root) {
+      new MutationObserver((records) => {
+        for (let i = 0; i < records.length; i++) {
+          const rec = records[i];
+          if (rec.type === "childList") {
+            const added = rec.addedNodes;
+            for (let j = 0; j < added.length; j++) {
+              const n = added[j];
+              if (n.nodeType === 1 && n.id !== STYLE_ID && n.getAttribute(MARK) !== "1") {
+                schedule(120);
+                return;
+              }
+            }
+          } else if (
+            rec.type === "attributes" &&
+            rec.target &&
+            rec.target.nodeType === 1 &&
+            rec.target.getAttribute(MARK) !== "1"
+          ) {
+            schedule(120);
+            return;
+          }
+        }
+      }).observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["src", "class", "cid", "adstyle", "srcdoc"],
+      });
+    }
   } catch (e) {}
 
   return "armed";

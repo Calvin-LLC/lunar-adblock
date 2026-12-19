@@ -7,14 +7,10 @@ import (
 	"time"
 )
 
-// blocklistURL is the repo's ad-domain list, fetched at every launch so new
-// ad networks are blocked without a new release.
 func blocklistURL() string {
 	return "https://raw.githubusercontent.com/Calvin-LLC/lunar-adblock/main/blocklist.txt"
 }
 
-// FetchBlocklist returns extra ad domains to block. Fail-soft: any error
-// yields an empty list (the embedded defaults still apply).
 func FetchBlocklist() []string {
 	client := &http.Client{Timeout: 4 * time.Second}
 	resp, err := client.Get(blocklistURL())
@@ -32,10 +28,6 @@ func FetchBlocklist() []string {
 	return parseBlocklist(string(body))
 }
 
-// parseBlocklist extracts domains from lines: comments (#) and blanks are
-// skipped. The "*." prefix is kept so hostRules can MAP subdomains. Lines
-// that are not a hostname (spaces, commas, other MAP syntax) are dropped
-// so a bad remote file cannot rewrite --host-rules.
 func parseBlocklist(s string) []string {
 	var out []string
 	seen := map[string]bool{}

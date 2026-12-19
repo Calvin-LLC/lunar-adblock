@@ -1,6 +1,6 @@
 # lunar-adblock remote blocklist
 #
-# Domains listed here are added to Chromium's --host-rules on every launch.
+# Domains listed here are added to Lunar's in-app request blocker on every launch.
 # Edit this file to block a new ad network. No new release needed. One domain
 # per line. A leading "*." also blocks subdomains. Lines starting with # are
 # ignored.

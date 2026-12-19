@@ -6,10 +6,6 @@ import (
 	"path/filepath"
 )
 
-// ClearCachedAds wipes Lunar's HTTP caches once per Lunar build so ad
-// creatives and campaign data cached before the network block existed cannot
-// resurrect. Login and settings live in Local Storage / leveldb and are
-// untouched. Returns true when caches were cleared.
 func ClearCachedAds(profileDir, exePath string) bool {
 	st, err := os.Stat(exePath)
 	if err != nil {
@@ -27,8 +23,6 @@ func ClearCachedAds(profileDir, exePath string) bool {
 	return true
 }
 
-// cacheDirs returns every HTTP/JS cache directory under the profile,
-// including the Overwolf (owepm) partition caches.
 func cacheDirs(profileDir string) []string {
 	dirs := []string{
 		filepath.Join(profileDir, "Cache"),
@@ -39,9 +33,7 @@ func cacheDirs(profileDir string) []string {
 		return dirs
 	}
 	for _, p := range partitions {
-		dirs = append(dirs,
-			filepath.Join(p, "Cache"),
-			filepath.Join(p, "Code Cache"))
+		dirs = append(dirs, filepath.Join(p, "Cache"), filepath.Join(p, "Code Cache"))
 	}
 	return dirs
 }

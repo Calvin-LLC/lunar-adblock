@@ -31,25 +31,29 @@ game bootstrap stops crashing, a no-op where IPv6 works.
 
 ## How it works
 
-Lunar is Electron (Chromium). The wrapper relaunches it with two kinds of
-blocking.
+Lunar is Electron (Chromium). On launch, the wrapper attaches once to Lunar's
+main process with `--inspect-brk=127.0.0.1:<port>`, installs an in-app hook
+before Lunar's `main.js` executes, resumes Lunar, strips `--inspect-brk` from
+`process.execArgv` so child processes never inherit it, closes the inspector
+socket, and exits (unless `--auto-launch` is enabled). No files on disk are
+modified, no Chromium flags are passed, and no wrapper process stays running
+while you play.
 
-**Network block.** Chromium `--host-rules` maps Overwolf and Google ad hosts
-(`*.overwolf.com`, `*.googlesyndication.com`, `*.doubleclick.net`,
-`*.googleadservices.com`) and Lunar's house-ad CDN
-(`assets.lunarclientprod.com`, `launcherassets.lunarclientprod.com`) to
-`0.0.0.0`. Each launch also appends domains from `blocklist.txt`, including
-`*.` wildcards. This hits every window, even the launcher UI Lunar hides from
-debugging. Ads already cached before the block existed get wiped once per
-Lunar build.
+Inside Lunar's main process, the hook does two things:
 
-**DOM injection.** Remote debugging stays on, and a cleanup script is
-injected into every ad surface in case something slips the network block. The
-wrapper re-injects on a 750 ms poll until Lunar closes.
+**In-app request block.** Wraps `session.webRequest.onBeforeRequest` on the
+default session and every session created later (preserving Lunar's own
+listeners such as `login.live.com` and the auto-updater). Requests to Overwolf
+and Google ad hosts (`*.overwolf.com`, `*.googlesyndication.com`,
+`*.doubleclick.net`, `*.googleadservices.com`), Lunar's house-ad CDN
+(`assets.lunarclientprod.com`, `launcherassets.lunarclientprod.com`), and any
+domains fetched from `blocklist.txt` are canceled before leaving the app. Ads
+already cached before the block existed get wiped once per Lunar build.
 
-Chromium 136+ ignores `--remote-debugging-port` unless `--user-data-dir` is
-set. Lunar 3.7.x ships Chromium 142, so the wrapper passes Lunar's own profile
-directory. Login and settings stay.
+**Window injection.** Listens for `web-contents-created` and `dom-ready` on
+every window, reload, and webview, inserting hiding CSS natively and running
+the debounced cleanup script as a fallback. The script pauses while a window
+is hidden.
 
 ## Auto-update and blocklist
 
@@ -61,7 +65,7 @@ launch. No new release needed.
 
 ## Build from source
 
-Go 1.22+.
+Go 1.26+.
 
 ```powershell
 .\scripts\build.ps1

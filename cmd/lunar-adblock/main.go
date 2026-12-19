@@ -1,5 +1,3 @@
-// Command lunar-adblock launches Lunar Client with ads blocked.
-// Lunar install files are not modified.
 package main
 
 import (
@@ -13,8 +11,10 @@ import (
 	"github.com/Calvin-LLC/lunar-adblock/internal/update"
 )
 
-// version is stamped at build time (-X main.version=v1.2.3). "dev" builds
-// never self-update.
+type wrapperFlags struct {
+	autoLaunch bool
+}
+
 var version = "dev"
 
 func main() {
@@ -57,49 +57,41 @@ func main() {
 		fmt.Println("Enabled game JVM IPv4 workaround (broken IPv6).")
 	}
 
-	fmt.Printf("Starting Lunar (CDP %s:%d)...\n", cfg.CDPHost, cfg.CDPPort)
 	extraBlock := update.FetchBlocklist()
-	cmd, err := lunar.Start(exe, cfg.CDPPort, lunarArgs, extraBlock)
+	fmt.Printf("Starting Lunar (runtime hook %s:%d)...\n", cfg.CDPHost, cfg.CDPPort)
+	cmd, err := lunar.Start(exe, cfg.CDPPort, lunarArgs)
 	if err != nil {
 		exitErr(err)
 	}
 
 	client := cdp.NewClient(cfg.CDPHost, cfg.CDPPort)
-	if err := client.WaitReady(cfg.StartTimeout); err != nil {
+	target, err := client.WaitNodeTarget(cfg.StartTimeout)
+	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		exitErr(err)
 	}
-	fmt.Println("CDP ready.")
+
+	hookJS := script.BuildMainHook(lunar.BlockedHosts(extraBlock))
+	if err := cdp.InspectAndResume(target.WebSocketDebuggerURL, hookJS); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		exitErr(err)
+	}
+	_ = cmd.Process.Release()
+
+	fmt.Println("In-app ad-block hook active (inspector closing, zero files patched).")
 
 	if cfg.AutoLaunch {
-		go lunar.AutoLaunch(exe, func(format string, args ...any) { fmt.Printf(format+"\n", args...) })
+		logf := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
+		lunar.AutoLaunch(exe, logf)
+		fmt.Println("Lunar closed.")
+		return
 	}
 
-	logf := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
-
-	fmt.Println()
-	fmt.Println("Use Lunar as normal. Close Lunar when done.")
-	fmt.Println()
-
-	rootDone := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(rootDone)
-	}()
-
-	client.Watch([]string{script.Kill}, logf, cfg.PollInterval, lunar.Running, rootDone)
-	fmt.Println("Lunar closed.")
+	fmt.Println("Exiting wrapper.")
 }
 
-// wrapperFlags holds flags this wrapper consumes itself (not forwarded to Lunar).
-type wrapperFlags struct {
-	autoLaunch bool
-}
-
-// splitOwnFlags pulls wrapper-owned flags out of argv and returns the rest to
-// be forwarded to Lunar Client. Accepts both --auto-launch and -auto-launch
-// (Go/Chromium single-dash long form).
 func splitOwnFlags(argv []string) (wrapperFlags, []string) {
 	var w wrapperFlags
 	rest := make([]string, 0, len(argv))

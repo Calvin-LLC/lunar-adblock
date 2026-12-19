@@ -2,8 +2,6 @@ package lunar
 
 import "os"
 
-// ResolveExe finds Lunar Client.exe: running process, temp cache, common
-// install paths, then a Windows file-open dialog.
 func ResolveExe() (string, error) {
 	if running := FindRunningPath(); running != "" {
 		SaveCachedExe(running)
