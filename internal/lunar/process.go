@@ -112,7 +112,7 @@ func launchArgs() []string {
 	return []string{"lunarclient://launch"}
 }
 
-func AutoLaunch(exe string, logf func(string, ...any)) {
+func AutoLaunch(exe string, logf func(string)) {
 	const attempts = 4
 	launchUntilGame(exe, attempts)
 	started := GameRunning()
@@ -129,7 +129,7 @@ func AutoLaunch(exe string, logf func(string, ...any)) {
 	}
 }
 
-func relaunchIfDown(exe string, attempts int, started bool, logf func(string, ...any)) bool {
+func relaunchIfDown(exe string, attempts int, started bool, logf func(string)) bool {
 	if GameRunning() {
 		return started
 	}

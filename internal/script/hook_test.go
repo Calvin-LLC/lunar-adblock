@@ -3,6 +3,7 @@ package script
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -112,7 +113,10 @@ func TestBuildMainHook_endToEndWithNodeInspectBrk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hook := BuildMainHook([]string{"*.overwolf.com", "assets.lunarclientprod.com", "ads.example.com"})
+	hook, err := BuildMainHook([]string{"*.overwolf.com", "assets.lunarclientprod.com", "ads.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(node, fmt.Sprintf("--inspect-brk=127.0.0.1:%d", cfg.CDPPort), runnerPath)
 	cmd.Stdout = &stdout
@@ -120,9 +124,12 @@ func TestBuildMainHook_endToEndWithNodeInspectBrk(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	waited := false
 	defer func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
+		if !waited && cmd.Process != nil {
+			if kerr := cmd.Process.Kill(); kerr != nil && !errors.Is(kerr, os.ErrProcessDone) {
+				t.Errorf("kill node: %v", kerr)
+			}
 		}
 	}()
 
@@ -139,6 +146,7 @@ func TestBuildMainHook_endToEndWithNodeInspectBrk(t *testing.T) {
 	if _, err := client.ListTargets(); err == nil {
 		t.Fatal("expected Node inspector to close after hook ran")
 	}
+	waited = true
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("node exited with error: %v (stderr=%s)", err, stderr.String())
 	}

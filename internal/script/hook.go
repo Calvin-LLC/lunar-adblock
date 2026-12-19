@@ -2,6 +2,7 @@ package script
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -155,10 +156,19 @@ const mainHookTemplate = `(function () {
   return "armed";
 })();`
 
-func BuildMainHook(hosts []string) string {
-	hostsJSON, _ := json.Marshal(hosts)
-	cssJSON, _ := json.Marshal(hideCSS)
-	killJSON, _ := json.Marshal(Kill)
+func BuildMainHook(hosts []string) (string, error) {
+	hostsJSON, err := json.Marshal(hosts)
+	if err != nil {
+		return "", fmt.Errorf("encode blocked hosts: %w", err)
+	}
+	cssJSON, err := json.Marshal(hideCSS)
+	if err != nil {
+		return "", fmt.Errorf("encode hide CSS: %w", err)
+	}
+	killJSON, err := json.Marshal(Kill)
+	if err != nil {
+		return "", fmt.Errorf("encode cleanup script: %w", err)
+	}
 	r := strings.NewReplacer("__HOSTS__", string(hostsJSON), "__CSS__", string(cssJSON), "__KILL__", string(killJSON))
-	return r.Replace(mainHookTemplate)
+	return r.Replace(mainHookTemplate), nil
 }

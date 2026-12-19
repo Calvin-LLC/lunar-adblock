@@ -36,10 +36,11 @@ func TestListTargets_rejectsHTTPError(t *testing.T) {
 func TestListTargets_decodesTargets(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(
-			`[{"id":"one","type":"page","url":"file:///main.html",` +
-				`"webSocketDebuggerUrl":"ws://127.0.0.1/devtools/page/one"}]`,
-		))
+		body := `[{"id":"one","type":"page","url":"file:///main.html",` +
+			`"webSocketDebuggerUrl":"ws://127.0.0.1/devtools/page/one"}]`
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Errorf("write targets response: %v", err)
+		}
 	}))
 	t.Cleanup(server.Close)
 

@@ -17,9 +17,9 @@ const (
 )
 
 type wsRequest struct {
-	ID     int    `json:"id"`
-	Method string `json:"method"`
-	Params any    `json:"params,omitempty"`
+	ID     int             `json:"id"`
+	Method string          `json:"method"`
+	Params *evaluateParams `json:"params,omitempty"`
 }
 
 type evaluateParams struct {
@@ -61,7 +61,7 @@ func InspectAndResume(wsURL, expression string) error {
 	if err := wsjson.Write(ctx, conn, wsRequest{
 		ID:     3,
 		Method: "Runtime.evaluate",
-		Params: evaluateParams{Expression: expression, ReturnByValue: true},
+		Params: &evaluateParams{Expression: expression, ReturnByValue: true},
 	}); err != nil {
 		return err
 	}

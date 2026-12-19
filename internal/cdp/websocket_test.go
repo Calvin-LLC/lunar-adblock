@@ -12,7 +12,34 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-func acceptCDPWS(w http.ResponseWriter, r *http.Request, onReq func(context.Context, *websocket.Conn, wsRequest) bool) {
+type testEmptyObject struct{}
+
+type testCDPReply struct {
+	ID     int             `json:"id"`
+	Result testEmptyObject `json:"result"`
+}
+
+type testCDPEvent struct {
+	Method string          `json:"method"`
+	Params testEmptyObject `json:"params"`
+}
+
+type testCDPException struct {
+	Text string `json:"text"`
+}
+
+type testCDPEvalResult struct {
+	ExceptionDetails testCDPException `json:"exceptionDetails"`
+}
+
+type testCDPErrorReply struct {
+	ID     int               `json:"id"`
+	Result testCDPEvalResult `json:"result"`
+}
+
+type cdpReqHandler func(context.Context, *websocket.Conn, wsRequest) error
+
+func acceptCDPWS(w http.ResponseWriter, r *http.Request, onReq cdpReqHandler) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -29,32 +56,36 @@ func acceptCDPWS(w http.ResponseWriter, r *http.Request, onReq func(context.Cont
 		if req.ID == 0 {
 			continue
 		}
-		if !onReq(ctx, conn, req) {
+		if err := onReq(ctx, conn, req); err != nil {
 			return
 		}
 	}
 }
 
 func TestInspectAndResume_surfacesExceptionDetails(t *testing.T) {
+	errCh := make(chan error, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		acceptCDPWS(w, r, func(ctx context.Context, conn *websocket.Conn, req wsRequest) bool {
+		acceptCDPWS(w, r, func(ctx context.Context, conn *websocket.Conn, req wsRequest) error {
 			switch req.Method {
 			case "Debugger.enable":
-				return wsjson.Write(ctx, conn, map[string]any{"id": req.ID, "result": map[string]any{}}) == nil
+				return wsjson.Write(ctx, conn, testCDPReply{ID: req.ID})
 			case "Runtime.runIfWaitingForDebugger":
-				_ = wsjson.Write(ctx, conn, map[string]any{"id": req.ID, "result": map[string]any{}})
-				paused := map[string]any{"method": "Debugger.paused", "params": map[string]any{}}
-				return wsjson.Write(ctx, conn, paused) == nil
+				if err := wsjson.Write(ctx, conn, testCDPReply{ID: req.ID}); err != nil {
+					errCh <- err
+					return err
+				}
+				return wsjson.Write(ctx, conn, testCDPEvent{Method: "Debugger.paused"})
 			case "Runtime.evaluate":
-				_ = wsjson.Write(ctx, conn, map[string]any{
-					"id": req.ID,
-					"result": map[string]any{
-						"exceptionDetails": map[string]any{"text": "boom"},
-					},
-				})
-				return false
+				reply := testCDPErrorReply{
+					ID:     req.ID,
+					Result: testCDPEvalResult{ExceptionDetails: testCDPException{Text: "boom"}},
+				}
+				if err := wsjson.Write(ctx, conn, reply); err != nil {
+					errCh <- err
+				}
+				return context.Canceled
 			default:
-				return true
+				return nil
 			}
 		})
 	}))
@@ -64,5 +95,9 @@ func TestInspectAndResume_surfacesExceptionDetails(t *testing.T) {
 	err := InspectAndResume(wsURL, "throw 1")
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("InspectAndResume error = %v, want boom", err)
+	}
+	close(errCh)
+	for werr := range errCh {
+		t.Errorf("server write error: %v", werr)
 	}
 }

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 
 	"github.com/Calvin-LLC/lunar-adblock/internal/cdp"
 	"github.com/Calvin-LLC/lunar-adblock/internal/config"
@@ -67,29 +70,42 @@ func main() {
 	client := cdp.NewClient(cfg.CDPHost, cfg.CDPPort)
 	target, err := client.WaitNodeTarget(cfg.StartTimeout)
 	if err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		stopStarted(cmd)
 		exitErr(err)
 	}
 
-	hookJS := script.BuildMainHook(lunar.BlockedHosts(extraBlock))
-	if err := cdp.InspectAndResume(target.WebSocketDebuggerURL, hookJS); err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+	hookJS, err := script.BuildMainHook(lunar.BlockedHosts(extraBlock))
+	if err != nil {
+		stopStarted(cmd)
 		exitErr(err)
 	}
-	_ = cmd.Process.Release()
+	if err := cdp.InspectAndResume(target.WebSocketDebuggerURL, hookJS); err != nil {
+		stopStarted(cmd)
+		exitErr(err)
+	}
+	if err := cmd.Process.Release(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: release Lunar process handle: %v\n", err)
+	}
 
 	fmt.Println("In-app ad-block hook active (inspector closing, zero files patched).")
 
 	if cfg.AutoLaunch {
-		logf := func(format string, args ...any) { fmt.Printf(format+"\n", args...) }
+		logf := func(msg string) { fmt.Println(msg) }
 		lunar.AutoLaunch(exe, logf)
 		fmt.Println("Lunar closed.")
 		return
 	}
 
 	fmt.Println("Exiting wrapper.")
+}
+
+func stopStarted(cmd *exec.Cmd) {
+	if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		fmt.Fprintf(os.Stderr, "warning: stop Lunar process: %v\n", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: wait for Lunar process exit: %v\n", err)
+	}
 }
 
 func splitOwnFlags(argv []string) (wrapperFlags, []string) {
@@ -110,7 +126,9 @@ func exitErr(err error) {
 	fmt.Fprintln(os.Stderr, "error:", err)
 	if info, statErr := os.Stdin.Stat(); statErr == nil && info.Mode()&os.ModeCharDevice != 0 {
 		fmt.Fprintln(os.Stderr, "Press Enter to exit...")
-		_, _ = fmt.Fscanln(os.Stdin)
+		if _, scanErr := fmt.Fscanln(os.Stdin); scanErr != nil && !errors.Is(scanErr, io.EOF) {
+			fmt.Fprintf(os.Stderr, "warning: read exit prompt: %v\n", scanErr)
+		}
 	}
 	os.Exit(1)
 }

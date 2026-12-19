@@ -30,11 +30,15 @@ func TestClearCachedAds_clearsOncePerBuild(t *testing.T) {
 		t.Fatal("second call should be a no-op (same build)")
 	}
 	old := exe + ".old"
-	_ = os.Rename(exe, old)
+	if err := os.Rename(exe, old); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(exe, []byte("MZ2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Remove(old)
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
 	if !ClearCachedAds(profile, exe) {
 		t.Fatal("changed exe should clear again")
 	}

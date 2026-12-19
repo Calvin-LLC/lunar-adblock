@@ -17,9 +17,13 @@ func ClearCachedAds(profileDir, exePath string) bool {
 		return false
 	}
 	for _, dir := range cacheDirs(profileDir) {
-		_ = os.RemoveAll(dir)
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: clear cache dir %s: %v\n", dir, err)
+		}
 	}
-	_ = os.WriteFile(marker, []byte("cleared\n"), 0o644)
+	if err := os.WriteFile(marker, []byte("cleared\n"), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: write cache marker %s: %v\n", marker, err)
+	}
 	return true
 }
 

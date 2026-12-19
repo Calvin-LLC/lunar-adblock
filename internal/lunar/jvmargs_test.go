@@ -18,14 +18,24 @@ func TestEnsureJVMArgs_writesAndIdempotent(t *testing.T) {
 	if !ensureJVMArgsIn(path) {
 		t.Fatal("first call should write the flag")
 	}
-	raw, _ := os.ReadFile(path)
-	var cfg map[string]any
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Settings struct {
+			AllocatedMemory int    `json:"allocatedMemory"`
+			JVMArgs         string `json:"jvmArgs"`
+		} `json:"settings"`
+	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatalf("output is not valid JSON: %v", err)
 	}
-	args, _ := cfg["settings"].(map[string]any)["jvmArgs"].(string)
-	if !strings.Contains(args, "preferIPv4Stack") {
-		t.Fatalf("jvmArgs = %q, want preferIPv4Stack", args)
+	if cfg.Settings.AllocatedMemory != 3072 {
+		t.Fatalf("allocatedMemory = %d, want 3072", cfg.Settings.AllocatedMemory)
+	}
+	if !strings.Contains(cfg.Settings.JVMArgs, "preferIPv4Stack") {
+		t.Fatalf("jvmArgs = %q, want preferIPv4Stack", cfg.Settings.JVMArgs)
 	}
 	if ensureJVMArgsIn(path) {
 		t.Fatal("second call should be a no-op")

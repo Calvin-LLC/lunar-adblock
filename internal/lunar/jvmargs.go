@@ -2,6 +2,7 @@ package lunar
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,29 +19,55 @@ func ensureJVMArgsIn(path string) bool {
 	if err != nil {
 		return false
 	}
-	var cfg map[string]any
+	var cfg map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &cfg); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: parse %s: %v\n", path, err)
 		return false
 	}
-	settings, _ := cfg["settings"].(map[string]any)
-	if settings == nil {
-		settings = map[string]any{}
-		cfg["settings"] = settings
+	var settings map[string]json.RawMessage
+	if rawSettings, ok := cfg["settings"]; ok {
+		if err := json.Unmarshal(rawSettings, &settings); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: parse settings in %s: %v\n", path, err)
+			return false
+		}
 	}
-	cur, _ := settings["jvmArgs"].(string)
+	if settings == nil {
+		settings = map[string]json.RawMessage{}
+	}
+	var cur string
+	if rawArgs, ok := settings["jvmArgs"]; ok {
+		if err := json.Unmarshal(rawArgs, &cur); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: parse settings.jvmArgs in %s: %v\n", path, err)
+			return false
+		}
+	}
 	if strings.Contains(cur, "preferIPv4Stack") {
 		return false
 	}
 	if cur != "" {
-		settings["jvmArgs"] = cur + " " + jvmArgsFlag
+		cur += " " + jvmArgsFlag
 	} else {
-		settings["jvmArgs"] = jvmArgsFlag
+		cur = jvmArgsFlag
 	}
+	encodedArgs, err := json.Marshal(cur)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: encode settings.jvmArgs: %v\n", err)
+		return false
+	}
+	settings["jvmArgs"] = encodedArgs
+	encodedSettings, err := json.Marshal(settings)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: encode settings for %s: %v\n", path, err)
+		return false
+	}
+	cfg["settings"] = encodedSettings
 	out, err := json.MarshalIndent(cfg, "", "\t")
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: encode %s: %v\n", path, err)
 		return false
 	}
 	if err := os.WriteFile(path, out, 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: write %s: %v\n", path, err)
 		return false
 	}
 	return true

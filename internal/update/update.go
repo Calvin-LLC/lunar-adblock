@@ -136,7 +136,10 @@ func download(client *http.Client, url, path string) error {
 		return err
 	}
 	magic := make([]byte, 2)
-	_, _ = io.ReadFull(f, magic)
+	if _, err := io.ReadFull(f, magic); err != nil {
+		f.Close()
+		return fmt.Errorf("download: read executable header: %w", err)
+	}
 	f.Close()
 	if string(magic) != "MZ" {
 		return fmt.Errorf("download: not a Windows executable")
@@ -154,8 +157,8 @@ func dirWritable(dir string) bool {
 	return true
 }
 
-func writeJSON(path string, v any) error {
-	b, err := json.Marshal(v)
+func writeJSON(path string, args []string) error {
+	b, err := json.Marshal(args)
 	if err != nil {
 		return err
 	}

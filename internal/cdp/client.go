@@ -35,7 +35,9 @@ func (c *Client) ListTargets() ([]Target, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, res.Body)
+		if _, drainErr := io.Copy(io.Discard, res.Body); drainErr != nil {
+			return nil, fmt.Errorf("CDP returned HTTP %s (drain body: %w)", res.Status, drainErr)
+		}
 		return nil, fmt.Errorf("CDP returned HTTP %s", res.Status)
 	}
 	var list []Target

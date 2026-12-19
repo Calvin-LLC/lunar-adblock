@@ -1,6 +1,7 @@
 package lunar
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,5 +31,7 @@ func SaveCachedExe(path string) {
 	if path == "" {
 		return
 	}
-	_ = os.WriteFile(cacheFile(), []byte(path+"\n"), 0o644)
+	if err := os.WriteFile(cacheFile(), []byte(path+"\n"), 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: save cached Lunar path: %v\n", err)
+	}
 }
